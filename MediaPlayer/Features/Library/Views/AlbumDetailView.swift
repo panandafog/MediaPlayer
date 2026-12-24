@@ -13,27 +13,31 @@ struct AlbumDetailView: View {
     @EnvironmentObject private var tagEditor: TagEditorModel
 #endif
     let album: LibraryAlbum
-    let currentSongState: CurrentSongState
-    let onPlay: (Song, [Song]) -> Void
+    let player: MusicPlayerViewModel
 
     var body: some View {
         SongListView(
             songs: album.songs,
-            queue: album.songs,
             context: .album,
-            currentSongState: currentSongState,
-            onPlay: onPlay
+            player: player
         )
         .navigationTitle(album.title)
-#if os(macOS)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu("Album Options", systemImage: "ellipsis.circle") {
+                    PinAlbumButton(album: album)
+                    QueueActions(player: player, songs: album.songs)
+                }
+                .disabled(album.songs.isEmpty)
+            }
+#if os(macOS)
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit Album", systemImage: "pencil") {
                     tagEditor.open(.album(title: album.title, artist: album.artistName))
                     openWindow(id: TagEditorModel.windowID)
                 }
             }
-        }
 #endif
+        }
     }
 }

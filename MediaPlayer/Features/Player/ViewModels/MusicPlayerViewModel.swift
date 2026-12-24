@@ -62,9 +62,10 @@ final class MusicPlayerViewModel: ObservableObject {
     @Published private(set) var currentSong: Song?
     @Published private(set) var playbackStatus: MusicPlayer.PlaybackStatus = .stopped
     @Published private(set) var errorMessage: String?
-    @Published private(set) var queueSongs: [Song] = []
-    @Published private(set) var playbackMode: PlaybackMode = .normal
+    @Published private var queue: PlaybackQueue<Song>?
+    var playbackMode: PlaybackMode { queue?.mode ?? PlaybackMode() }
 
+    let sleepTimer = PlaybackSleepTimer()
     let playbackTime = PlaybackTimeState()
     let currentSongState = CurrentSongState()
 
@@ -78,16 +79,15 @@ final class MusicPlayerViewModel: ObservableObject {
     private var queueCancellable: AnyCancellable?
     private var playbackTimeCancellable: AnyCancellable?
     private var playerStateRefreshTask: Task<Void, Never>?
-    private var queueExtensionTask: Task<Void, Never>?
-    private var queueReorderTask: Task<Void, Never>?
     private var playbackRequestID = UUID()
-    private var currentSongIndex: Int?
-    private var sourceQueueSongs: [Song] = []
-    private var songIDsByQueueEntryID: [String: MusicItemID] = [:]
+    private var nativeIndices: [Int] = []
+    private var nativeOccurrenceIDs: [Int] = []
+    private var queueNeedsSaving = false
+    private var recordedCurrentTrack = false
     private var didAttemptPlaybackRestoration = false
     private var isRestoringPlayback = false
     private var isReplacingPlaybackQueue = false
-    private var lastPersistedSongID: MusicItemID?
+    private var lastPersistedIndex: Int?
     private var lastPersistedPlaybackTime: TimeInterval?
     private var playbackTimeTransition: PlaybackTimeTransition?
     private var playbackSeekTransition: PlaybackSeekTransition?
@@ -104,33 +104,73 @@ final class MusicPlayerViewModel: ObservableObject {
         playbackStatus == .playing
     }
 
-    var upNextSongs: [Song] {
-        PlaybackQueueWindow.itemsAfterCurrent(
-            in: queueSongs,
-            currentIndex: currentSongIndex
-        )
+    var upcoming: ArraySlice<PlaybackQueue<Song>.Entry> { queue?.upcoming ?? [] }
+
+    func play(at index: Int, in songs: [Song], playlistID: String? = nil) async {
+        guard let order = PlaybackQueue(songs, startingAt: index, mode: playbackMode, playlistID: playlistID) else { return }
+        await playPreparedQueue(order)
     }
 
-    func play(_ song: Song, in queue: [Song]) async {
-        let sourceQueue = makePlaybackQueue(from: queue, startingAt: song)
-        sourceQueueSongs = sourceQueue
-        let playbackQueue = orderedPlaybackQueue(from: sourceQueue, startingAt: song)
-
-        await playPreparedQueue(song, in: playbackQueue)
+    func playFromCurrentQueue(id: Int) async {
+        guard var order = queue, let index = order.entries.firstIndex(where: { $0.id == id }) else { return }
+        order.select(index)
+        await playPreparedQueue(order)
     }
 
-    func togglePlayback(queue: [Song]) async {
-        if currentSong == nil, let firstSong = queue.first {
-            await play(firstSong, in: queue)
-            return
+    func enqueue(_ songs: [Song], at placement: QueuePlacement, playlistID: String? = nil) async {
+        guard !songs.isEmpty else { return }
+        if queue == nil {
+            await play(at: 0, in: songs, playlistID: playlistID)
+        } else {
+            editQueue { $0.enqueue(songs, at: placement, playlistID: playlistID) }
         }
+    }
 
-        await togglePlayback()
+    func enqueue(_ playlist: Playlist, at placement: QueuePlacement) async {
+        do {
+            let songs = try await MusicKitLibraryService().fetchSongs(in: playlist)
+            guard !songs.isEmpty else {
+                errorMessage = "This playlist has no songs."
+                return
+            }
+            await enqueue(songs, at: placement, playlistID: playlist.id.rawValue)
+        } catch {
+            report("Could not load this playlist.", error: error)
+        }
+    }
+
+    func removeUpcoming(ids: Set<Int>) {
+        editQueue { $0.remove(ids: ids) }
+    }
+
+    func moveUpcoming(from offsets: IndexSet, to destination: Int, firstID: Int?) {
+        editQueue { $0.move(from: offsets, to: destination, expectedFirstID: firstID) }
+    }
+
+    private func editQueue(_ edit: (inout PlaybackQueue<Song>) -> Void) {
+        syncQueueState()
+        guard var order = queue else { return }
+        edit(&order)
+        queue = order
+        queueNeedsSaving = true
+        if !nativeIndices.isEmpty { updateNativeWindow() }
+        persistPlaybackSnapshot(force: true)
+    }
+
+    func setSleepTimer(minutes: Int) {
+        sleepTimer.schedule(seconds: Double(minutes) * 60) { [weak self] in
+            guard let self else { return }
+            // Expiry must never start playback if the user already paused.
+            player.pause()
+            syncPlaybackState()
+            savePlaybackPosition()
+        }
     }
 
     func togglePlayback() async {
+        guard !isReplacingPlaybackQueue else { return }
         if isPlaying {
-            playbackRequestID = UUID()
+            _ = beginPlaybackRequest()
             player.pause()
             syncPlaybackState()
             savePlaybackPosition()
@@ -151,14 +191,13 @@ final class MusicPlayerViewModel: ObservableObject {
                 return
             }
 
-            guard let currentSong else {
+            guard let queue else {
                 report("Could not resume playback.", error: error)
                 return
             }
 
             await recoverPlayback(
-                currentSong,
-                in: queueSongs.isEmpty ? [currentSong] : queueSongs,
+                queue,
                 requestID: requestID,
                 originalError: error,
                 playbackTime: playbackTime.value
@@ -184,21 +223,9 @@ final class MusicPlayerViewModel: ObservableObject {
         }
     }
 
-    func setPlaybackMode(_ playbackMode: PlaybackMode) {
-        guard self.playbackMode != playbackMode else {
-            return
-        }
-
-        let previousMode = self.playbackMode
-        updatePlaybackMode(playbackMode)
-        applyNativePlaybackMode()
-
-        guard previousMode == .shuffle || playbackMode == .shuffle,
-              let currentSong else {
-            return
-        }
-
-        reorderFutureQueueWithoutRestart(around: currentSong)
+    func setPlaybackMode(_ mode: PlaybackMode) {
+        guard mode != playbackMode else { return }
+        editQueue { $0.setMode(mode) }
     }
 
     func seek(to time: TimeInterval) {
@@ -216,25 +243,19 @@ final class MusicPlayerViewModel: ObservableObject {
         persistPlaybackSnapshot(force: true)
     }
 
-    func playFromCurrentQueue(_ song: Song) async {
-        await playPreparedQueue(song, in: queueSongs)
-    }
-
     func refreshPlaybackState() {
         subscribeToQueue()
-        rebuildQueueEntrySongMapping()
         schedulePlayerStateRefresh()
     }
 
     func refreshMetadata(from librarySongs: [Song]) {
-        guard !librarySongs.isEmpty else { return }
+        guard queue != nil, !librarySongs.isEmpty else { return }
         let songsByID = Dictionary(librarySongs.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
 
         if let currentSong, let updatedSong = songsByID[currentSong.id] {
             self.currentSong = updatedSong
         }
-        queueSongs = queueSongs.map { songsByID[$0.id] ?? $0 }
-        sourceQueueSongs = sourceQueueSongs.map { songsByID[$0.id] ?? $0 }
+        queue?.updateTracks { songsByID[$0.id] ?? $0 }
     }
 
     func savePlaybackPosition() {
@@ -260,21 +281,13 @@ final class MusicPlayerViewModel: ObservableObject {
         let songsByID = librarySongs.reduce(into: [MusicItemID: Song]()) { songsByID, song in
             songsByID[song.id] = song
         }
-        guard let currentSong = songsByID[snapshot.currentSongID] else {
-            restorationStore.clear()
-            return
-        }
-
-        var restoredQueue = snapshot.queueSongIDs.compactMap { songsByID[$0] }
-        if !restoredQueue.contains(where: { $0.id == currentSong.id }) {
-            restoredQueue = [currentSong]
-        }
-
+        guard let restored = snapshot.restore(lookup: { songsByID[$0] }) else { return }
+        let time = restored.current.id == snapshot.currentIndex ? snapshot.playbackTime : 0
         let restorationRequestID = playbackRequestID
         isRestoringPlayback = true
-        sourceQueueSongs = restoredQueue
-        installPlaybackQueue(restoredQueue, startingAt: currentSong)
-        playbackTime.update(to: snapshot.playbackTime)
+        setPlaybackQueue(restored)
+        updateNativeWindow(replacing: true)
+        playbackTime.update(to: time)
 
         do {
             try await player.prepareToPlay()
@@ -286,7 +299,7 @@ final class MusicPlayerViewModel: ObservableObject {
 
         guard !Task.isCancelled,
               isCurrentPlaybackRequest(restorationRequestID),
-              self.currentSong?.id == currentSong.id else {
+              queue?.current.id == restored.current.id else {
             isRestoringPlayback = false
             persistPlaybackSnapshot(force: true)
             return
@@ -296,7 +309,7 @@ final class MusicPlayerViewModel: ObservableObject {
             player.pause()
         }
         isRestoringPlayback = false
-        seek(to: snapshot.playbackTime)
+        seek(to: time)
 
         if startsPlaying {
             await togglePlayback()
@@ -369,6 +382,11 @@ final class MusicPlayerViewModel: ObservableObject {
 
     private func syncPlaybackState() {
         updatePlaybackStatus(player.state.playbackStatus)
+        if isPlaying, !isReplacingPlaybackQueue, !isRestoringPlayback, !recordedCurrentTrack,
+           let currentSong, player.queue.currentEntry != nil {
+            recordedCurrentTrack = true
+            NotificationCenter.default.post(name: .trackfoldPlaybackStarted, object: currentSong.id.rawValue)
+        }
         syncPlaybackTime()
     }
 
@@ -381,48 +399,22 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     private func syncCurrentSongFromPlayerQueue() {
-        guard let entry = player.queue.currentEntry else {
-            return
+        guard let entry = player.queue.currentEntry else { return }
+        let entries = player.queue.entries
+        guard entries.count == nativeIndices.count,
+              let position = entries.firstIndex(where: { $0.id == entry.id }),
+              let queue, queue.index != nativeIndices[position] else { return }
+
+        let index = nativeIndices[position]
+        self.queue?.select(index)
+        updateCurrentSong(queue.entries[index].track)
+        if PlaybackQueueWindow.needsRefill(
+            nativeIndices, current: index, count: queue.entries.count,
+            repeating: queue.mode.repeatMode == .queue
+        ) {
+            updateNativeWindow()
         }
-
-        if songIDsByQueueEntryID[entry.id] == nil {
-            rebuildQueueEntrySongMapping()
-        }
-
-        if let songID = songIDsByQueueEntryID[entry.id],
-           let songIndex = queueSongs.firstIndex(where: { $0.id == songID }) {
-            selectCurrentSongFromQueue(at: songIndex)
-            return
-        }
-
-        if player.queue.entries.count == queueSongs.count,
-           let entryIndex = player.queue.entries.firstIndex(of: entry),
-           queueSongs.indices.contains(entryIndex) {
-            selectCurrentSongFromQueue(at: entryIndex)
-            return
-        }
-
-        guard case let .song(song) = entry.item else {
-            return
-        }
-
-        if let songIndex = queueSongs.firstIndex(where: { $0.id == song.id }) {
-            selectCurrentSongFromQueue(at: songIndex)
-            return
-        }
-
-        currentSongIndex = nil
-        updateCurrentSong(song)
-    }
-
-    private func selectCurrentSongFromQueue(at index: Int) {
-        guard queueSongs.indices.contains(index) else {
-            return
-        }
-
-        let song = queueSongs[index]
-        currentSongIndex = index
-        updateCurrentSong(song)
+        persistPlaybackSnapshot(force: true)
     }
 
     private func syncPlaybackTime() {
@@ -480,22 +472,11 @@ final class MusicPlayerViewModel: ObservableObject {
         self.playbackStatus = playbackStatus
     }
 
-    private func updatePlaybackMode(_ playbackMode: PlaybackMode) {
-        guard self.playbackMode != playbackMode else {
-            return
-        }
-
-        self.playbackMode = playbackMode
-    }
-
     private func updateCurrentSong(_ song: Song) {
-        guard currentSong?.id != song.id else {
-            return
-        }
-
+        recordedCurrentTrack = false
         beginNewTrack(at: song)
         currentSong = song
-        currentSongState.update(to: song.id)
+        currentSongState.update(to: song.id, source: queue?.current.source)
     }
 
     private func beginNewTrack(at song: Song) {
@@ -507,30 +488,50 @@ final class MusicPlayerViewModel: ObservableObject {
         playbackTime.update(to: 0)
     }
 
-    private func setPlaybackQueue(_ queue: [Song], startingAt song: Song) {
-        queueSongs = queue
-        currentSongIndex = queue.firstIndex(where: { $0.id == song.id })
-        if currentSong?.id == song.id {
-            beginNewTrack(at: song)
-        }
-        updateCurrentSong(song)
+    private func setPlaybackQueue(_ order: PlaybackQueue<Song>) {
+        queue = order
+        queueNeedsSaving = true
+        nativeIndices = []
+        nativeOccurrenceIDs = []
+        updateCurrentSong(order.current.track)
         persistPlaybackSnapshot(force: true)
     }
 
-    private func installPlaybackQueue(_ songs: [Song], startingAt song: Song) {
-        let playbackQueue = ApplicationMusicPlayer.Queue(for: songs, startingAt: song)
-        player.queue = playbackQueue
-        applyNativePlaybackMode()
-        setPlaybackQueue(songs, startingAt: song)
-        songIDsByQueueEntryID = [:]
-        rebuildQueueEntrySongMapping()
-        subscribeToQueue()
+    private func updateNativeWindow(replacing: Bool = false) {
+        guard let queue else { return }
+        let indices = PlaybackQueueWindow.indices(
+            count: queue.entries.count, current: queue.index,
+            repeating: queue.mode.repeatMode == .queue
+        )
+        let ids = indices.map { queue.entries[$0].id }
+        nativeIndices = indices
+        defer { applyNativePlaybackMode() }
+        guard replacing || ids != nativeOccurrenceIDs else { return }
+
+        // Retaining the native current entry keeps audio and playback time intact
+        // while changing the tracks around it, including identical songs.
+        let oldEntries = player.queue.entries
+        let reusable = !replacing && oldEntries.count == nativeOccurrenceIDs.count
+            ? Dictionary(uniqueKeysWithValues: zip(nativeOccurrenceIDs, oldEntries)) : [:]
+        let entries = indices.map { index in
+            let item = queue.entries[index]
+            return reusable[item.id] ?? MusicPlayer.Queue.Entry(item.track)
+        }
+        nativeOccurrenceIDs = ids
+        if replacing {
+            guard let start = indices.firstIndex(of: queue.index) else { return }
+            player.queue = ApplicationMusicPlayer.Queue(entries, startingAt: entries[start])
+            subscribeToQueue()
+        } else {
+            var updated = oldEntries
+            updated.replaceSubrange(updated.indices, with: entries)
+            player.queue.entries = updated
+        }
     }
 
     private func beginPlaybackRequest() -> UUID {
         isRestoringPlayback = false
-        queueExtensionTask?.cancel()
-        queueReorderTask?.cancel()
+        isReplacingPlaybackQueue = false
         let requestID = UUID()
         playbackRequestID = requestID
         errorMessage = nil
@@ -542,8 +543,7 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     private func startPlayback(
-        _ song: Song,
-        in queue: [Song],
+        _ order: PlaybackQueue<Song>,
         requestID: UUID,
         playbackTime: TimeInterval? = nil
     ) async throws {
@@ -555,10 +555,13 @@ final class MusicPlayerViewModel: ObservableObject {
         }
 
         player.stop()
+        // Publish immediately so edits made while MusicKit stops the old
+        // session apply to the new queue and survive the asynchronous start.
+        setPlaybackQueue(order)
         try await Task.sleep(nanoseconds: 100_000_000)
 
         try ensureCurrentPlaybackRequest(requestID)
-        let followingSongs = installStartupPlaybackQueue(queue, startingAt: song)
+        updateNativeWindow(replacing: true)
         await Task.yield()
 
         try ensureCurrentPlaybackRequest(requestID)
@@ -570,65 +573,12 @@ final class MusicPlayerViewModel: ObservableObject {
         }
         applyNativePlaybackMode()
         try await player.play()
+        try ensureCurrentPlaybackRequest(requestID)
         applyNativePlaybackMode()
-        scheduleQueueExtension(followingSongs, requestID: requestID)
-    }
-
-    private func installStartupPlaybackQueue(
-        _ songs: [Song],
-        startingAt song: Song
-    ) -> [Song] {
-        guard let songIndex = songs.firstIndex(where: { $0.id == song.id }) else {
-            installPlaybackQueue([song], startingAt: song)
-            return []
-        }
-
-        let startupSongs = Array(songs[...songIndex])
-        let followingSongs = Array(songs.dropFirst(songIndex + 1))
-        let playbackQueue = ApplicationMusicPlayer.Queue(for: startupSongs, startingAt: song)
-        player.queue = playbackQueue
-        applyNativePlaybackMode()
-        setPlaybackQueue(songs, startingAt: song)
-        songIDsByQueueEntryID = [:]
-        subscribeToQueue()
-        return followingSongs
-    }
-
-    private func scheduleQueueExtension(_ songs: [Song], requestID: UUID) {
-        guard !songs.isEmpty else {
-            rebuildQueueEntrySongMapping()
-            return
-        }
-
-        queueExtensionTask?.cancel()
-        queueExtensionTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: 300_000_000)
-                guard let self, isCurrentPlaybackRequest(requestID) else {
-                    return
-                }
-
-                try await player.queue.insert(songs, position: .tail)
-                guard isCurrentPlaybackRequest(requestID) else {
-                    return
-                }
-
-                applyNativePlaybackMode()
-                rebuildQueueEntrySongMapping()
-                subscribeToQueue()
-            } catch is CancellationError {
-                return
-            } catch {
-                self?.logger.warning(
-                    "Could not extend the playback queue after starting. \(error.localizedDescription, privacy: .public)"
-                )
-            }
-        }
     }
 
     private func recoverPlayback(
-        _ song: Song,
-        in queue: [Song],
+        _ order: PlaybackQueue<Song>,
         requestID: UUID,
         originalError: Error,
         playbackTime: TimeInterval? = nil
@@ -636,7 +586,7 @@ final class MusicPlayerViewModel: ObservableObject {
         guard isRecoverablePlaybackError(originalError) else {
             await reportPlaybackErrorUnlessPlaying(
                 originalError,
-                expectedSong: song,
+                expectedSong: order.current.track,
                 requestID: requestID
             )
             return
@@ -650,8 +600,7 @@ final class MusicPlayerViewModel: ObservableObject {
 
         do {
             try await startPlayback(
-                song,
-                in: queue,
+                order,
                 requestID: requestID,
                 playbackTime: playbackTime
             )
@@ -663,7 +612,7 @@ final class MusicPlayerViewModel: ObservableObject {
 
             await reportPlaybackErrorUnlessPlaying(
                 error,
-                expectedSong: song,
+                expectedSong: order.current.track,
                 requestID: requestID
             )
         }
@@ -681,127 +630,22 @@ final class MusicPlayerViewModel: ObservableObject {
             && PlaybackPolicy.recoverableErrorCodes.contains(error.code)
     }
 
-    private func rebuildQueueEntrySongMapping() {
-        guard player.queue.entries.count == queueSongs.count else {
-            return
-        }
-
-        songIDsByQueueEntryID = zip(player.queue.entries, queueSongs).reduce(into: [:]) {
-            entryIDs, pair in
-            entryIDs[pair.0.id] = pair.1.id
-        }
-    }
-
-    private func makePlaybackQueue(from queue: [Song], startingAt song: Song) -> [Song] {
-        guard let songIndex = queue.firstIndex(where: { $0.id == song.id }) else {
-            return [song]
-        }
-
-        // Sending a large library to MusicKit delays initial playback. Keep a
-        // compact local window so normal previous and next navigation stays fast.
-        return PlaybackQueueWindow.items(from: queue, startingAt: songIndex)
-    }
-
-    private func orderedPlaybackQueue(from queue: [Song], startingAt song: Song) -> [Song] {
-        guard playbackMode == .shuffle,
-              let songIndex = queue.firstIndex(where: { $0.id == song.id }) else {
-            return queue
-        }
-
-        return PlaybackQueueOrder.shuffledItems(from: queue, startingAt: songIndex)
-    }
-
-    private func sourceQueueContainingCurrentSong(_ currentSong: Song) -> [Song] {
-        if sourceQueueSongs.contains(where: { $0.id == currentSong.id }) {
-            return sourceQueueSongs
-        }
-
-        sourceQueueSongs = queueSongs
-        return queueSongs
-    }
-
-    private func reorderFutureQueueWithoutRestart(around currentSong: Song) {
-        queueExtensionTask?.cancel()
-        queueReorderTask?.cancel()
-
-        guard let currentEntry = player.queue.currentEntry,
-              let currentEntryIndex = player.queue.entries.firstIndex(of: currentEntry) else {
-            return
-        }
-
-        let sourceQueue = sourceQueueContainingCurrentSong(currentSong)
-        let orderedQueue = orderedPlaybackQueue(from: sourceQueue, startingAt: currentSong)
-        guard let orderedCurrentIndex = orderedQueue.firstIndex(where: { $0.id == currentSong.id }) else {
-            return
-        }
-
-        let futureSongs = Array(orderedQueue.dropFirst(orderedCurrentIndex + 1))
-        var entries = player.queue.entries
-        let futureEntriesStart = entries.index(after: currentEntryIndex)
-        let previousAndCurrentSongs = entries[...currentEntryIndex].compactMap(song(for:))
-
-        entries.removeSubrange(futureEntriesStart..<entries.endIndex)
-        player.queue.entries = entries
-        queueSongs = previousAndCurrentSongs + futureSongs
-        currentSongIndex = previousAndCurrentSongs.indices.last
-        songIDsByQueueEntryID = [:]
-        applyNativePlaybackMode()
-        subscribeToQueue()
-        persistPlaybackSnapshot(force: true)
-
-        queueReorderTask = Task { @MainActor [weak self] in
-            do {
-                guard let self else {
-                    return
-                }
-
-                if !futureSongs.isEmpty {
-                    try await player.queue.insert(futureSongs, position: .afterCurrentEntry)
-                }
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                applyNativePlaybackMode()
-                rebuildQueueEntrySongMapping()
-                subscribeToQueue()
-                schedulePlayerStateRefresh()
-            } catch is CancellationError {
-                return
-            } catch {
-                self?.report("Could not change the listening mode.", error: error)
-            }
-        }
-    }
-
-    private func song(for entry: MusicPlayer.Queue.Entry) -> Song? {
-        if case let .song(song) = entry.item {
-            return song
-        }
-
-        guard let songID = songIDsByQueueEntryID[entry.id] else {
-            return nil
-        }
-
-        return queueSongs.first(where: { $0.id == songID })
-            ?? sourceQueueSongs.first(where: { $0.id == songID })
-    }
-
     private func applyNativePlaybackMode() {
-        // The app owns shuffle order because MusicKit does not reliably reorder
-        // queues that are extended after playback starts.
         player.state.shuffleMode = .off
-        player.state.repeatMode = playbackMode.nativeRepeatMode
+        // Larger queues wrap within the sliding window, not at its boundaries.
+        if playbackMode.repeatMode == .queue && nativeIndices.count < (queue?.entries.count ?? 0) {
+            player.state.repeatMode = MusicPlayer.RepeatMode.none
+        } else {
+            player.state.repeatMode = playbackMode.nativeRepeatMode
+        }
     }
 
-    private func playPreparedQueue(_ song: Song, in playbackQueue: [Song]) async {
+    private func playPreparedQueue(_ order: PlaybackQueue<Song>) async {
         let requestID = beginPlaybackRequest()
 
         do {
             try await startPlayback(
-                song,
-                in: playbackQueue,
+                order,
                 requestID: requestID
             )
             schedulePlayerStateRefresh()
@@ -811,8 +655,7 @@ final class MusicPlayerViewModel: ObservableObject {
             }
 
             await recoverPlayback(
-                song,
-                in: playbackQueue,
+                queue ?? order,
                 requestID: requestID,
                 originalError: error
             )
@@ -824,38 +667,33 @@ final class MusicPlayerViewModel: ObservableObject {
             return
         }
 
-        guard let currentSong else {
-            return
+        guard let queue else { return }
+        let time = PlaybackProgress.normalizedTime(playbackTime.value, duration: currentSong?.duration)
+        guard force || lastPersistedIndex != queue.index ||
+                abs((lastPersistedPlaybackTime ?? 0) - time) >= PlaybackPolicy.meaningfulProgressChange
+        else { return }
+
+        if queueNeedsSaving {
+            do {
+                try restorationStore.save(PlaybackRestorationSnapshot(
+                    queueSongIDs: queue.entries.map { $0.track.id },
+                    currentIndex: queue.index,
+                    playbackTime: time,
+                    mode: queue.mode,
+                    originalIndices: queue.originalIndices,
+                    sources: queue.entries.enumerated().reduce(into: [:]) { sources, pair in
+                        if let source = pair.element.source { sources[pair.offset] = source }
+                    }
+                ))
+                queueNeedsSaving = false
+            } catch {
+                logger.error("Could not save playback queue. \(error.localizedDescription, privacy: .public)")
+            }
+        } else {
+            restorationStore.savePosition(index: queue.index, time: time)
         }
-
-        let normalizedTime = PlaybackProgress.normalizedTime(
-            playbackTime.value,
-            duration: currentSong.duration
-        )
-        let hasMeaningfulProgressChange = lastPersistedPlaybackTime.map {
-            abs($0 - normalizedTime) >= PlaybackPolicy.meaningfulProgressChange
-        } ?? true
-
-        guard force
-                || lastPersistedSongID != currentSong.id
-                || hasMeaningfulProgressChange else {
-            return
-        }
-
-        var queueSongIDs = sourceQueueContainingCurrentSong(currentSong).map(\.id)
-        if !queueSongIDs.contains(currentSong.id) {
-            queueSongIDs = [currentSong.id]
-        }
-
-        restorationStore.save(
-            PlaybackRestorationSnapshot(
-                queueSongIDs: queueSongIDs,
-                currentSongID: currentSong.id,
-                playbackTime: normalizedTime
-            )
-        )
-        lastPersistedSongID = currentSong.id
-        lastPersistedPlaybackTime = normalizedTime
+        lastPersistedIndex = queue.index
+        lastPersistedPlaybackTime = time
     }
 
     private func reportPlaybackErrorUnlessPlaying(

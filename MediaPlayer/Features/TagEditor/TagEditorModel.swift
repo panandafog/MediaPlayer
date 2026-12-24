@@ -40,19 +40,31 @@ final class TagEditorModel: ObservableObject {
     @Published private(set) var files: [TagFileSnapshot] = []
     @Published private(set) var issues: [TagEditorIssue] = []
     @Published private(set) var history: [TagHistoryOperation] = []
+    @Published private(set) var historyWarning: String?
     @Published private(set) var isBusy = false
     @Published private(set) var isWriting = false
     @Published private(set) var progress = ""
     @Published private(set) var excludedCount = 0
+    @Published private(set) var reusedFileCount = 0
     @Published private(set) var didCheckDuplicates = false
     @Published var errorMessage: String?
-    @Published var searchText = ""
-    @Published var selection: Set<String> = []
-    @Published var section: TagEditorPage = .tracks
-    @Published var path: [TagEditorPage] = []
+    @Published var searchText = "" {
+        didSet {
+            if oldValue != searchText && !selectedIDs.isEmpty {
+                selectedIDs.formIntersection(files(on: currentPage).map(\.id))
+            }
+        }
+    }
+    @Published private var selectedIDs: Set<String> = []
+    @Published var section: TagEditorPage = .tracks {
+        didSet { if oldValue != section { selectedIDs = [] } }
+    }
+    @Published var path: [TagEditorPage] = [] {
+        didSet { if oldValue != path { selectedIDs = [] } }
+    }
 
     private let service = TagEditorFileService()
-    private let historyStore = TagEditorHistory()
+    private let historyStore: TagEditorHistory
     private let defaults: UserDefaults
     private var scanTask: Task<Void, Never>?
     private var scanID = UUID()
@@ -64,13 +76,29 @@ final class TagEditorModel: ObservableObject {
     private static let bookmarkKey = "tagEditorFolderBookmark"
     private static let sourceKey = "tagEditorSource"
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, historyStore: TagEditorHistory = TagEditorHistory()) {
         self.defaults = defaults
+        self.historyStore = historyStore
         source = defaults.string(forKey: Self.sourceKey).flatMap(TagEditorSource.init(rawValue:)) ?? .library
     }
 
     var currentPage: TagEditorPage { path.last ?? section }
-    var selectedFiles: [TagFileSnapshot] { files.filter { selection.contains($0.id) } }
+    var selection: Set<String> {
+        get { selectedIDs }
+        set {
+            // Group buttons and delayed List updates can supply IDs hidden by the current search.
+            switch currentPage {
+            case .artists, .albums, .issues:
+                selectedIDs = []
+            default:
+                selectedIDs = newValue.isEmpty ? [] : newValue.intersection(files(on: currentPage).map(\.id))
+            }
+        }
+    }
+    var selectedFiles: [TagFileSnapshot] {
+        guard !selectedIDs.isEmpty else { return [] }
+        return files(on: currentPage).filter { selectedIDs.contains($0.id) }
+    }
 
     func open(_ focus: TagEditorFocus? = nil) {
         pendingFocus = focus
@@ -86,8 +114,7 @@ final class TagEditorModel: ObservableObject {
                 var stale = false
                 let saved = try URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)
                 if await service.readableMusicFolder(candidates: [saved]) != nil {
-                    try useFolder(saved)
-                    refresh()
+                    try await selectFolder(saved)
                     return
                 }
             } catch { /* A moved or disconnected folder is resolved by the chooser. */ }
@@ -104,7 +131,7 @@ final class TagEditorModel: ObservableObject {
         }
         suggestedFolder = candidates.first
         if let found = await service.readableMusicFolder(candidates: candidates, requiringAudio: true) {
-            do { try useFolder(found); isBusy = false; refresh(); return }
+            do { try await selectFolder(found); return }
             catch { suggestedFolder = found }
         }
         isBusy = false
@@ -123,12 +150,15 @@ final class TagEditorModel: ObservableObject {
         panel.directoryURL = folder ?? suggestedFolder
         panel.begin { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
-            do { try self.useFolder(url); self.refresh() }
-            catch { self.errorMessage = error.localizedDescription }
+            Task {
+                do { try await self.selectFolder(url) }
+                catch { self.errorMessage = error.localizedDescription }
+            }
         }
     }
 
-    private func useFolder(_ url: URL) throws {
+    func selectFolder(_ url: URL) async throws {
+        guard !isWriting else { return }
         let access = url.startAccessingSecurityScopedResource()
         do {
             let data = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -142,6 +172,8 @@ final class TagEditorModel: ObservableObject {
             if access { url.stopAccessingSecurityScopedResource() }
             throw error
         }
+        refresh()
+        await scanTask?.value
     }
 
     func setSource(_ value: TagEditorSource) {
@@ -151,7 +183,15 @@ final class TagEditorModel: ObservableObject {
         refresh()
     }
 
+    func thumbnail(for file: TagFileSnapshot) async -> Data? {
+        await service.thumbnail(for: file)
+    }
+
     func refresh() {
+        refresh(forceReload: false)
+    }
+
+    func refresh(forceReload: Bool) {
         guard !isWriting, let folder else { return }
         scanTask?.cancel()
         let id = UUID()
@@ -162,6 +202,7 @@ final class TagEditorModel: ObservableObject {
         files = []
         issues = []
         excludedCount = 0
+        reusedFileCount = 0
         albumIDsByFile = [:]
         selection = []
         didCheckDuplicates = false
@@ -169,14 +210,15 @@ final class TagEditorModel: ObservableObject {
             do {
                 let locations = source == .library ? try await service.libraryLocations() : nil
                 try Task.checkCancellation()
-                let result = try await service.scan(folder: folder, library: locations) { [weak self] count in
-                    await self?.updateProgress("Read \(count) files…", id: id)
+                let result = try await service.scan(folder: folder, library: locations, forceReload: forceReload) { [weak self] count in
+                    await self?.updateProgress("Checked \(count) files…", id: id)
                 }
                 guard let self, self.scanID == id, !Task.isCancelled else { return }
                 self.files = result.files
-                self.indexAlbumIDs()
+                self.albumIDsByFile = result.albumIDs
                 self.issues = result.issues
                 self.excludedCount = result.excludedLibraryItems
+                self.reusedFileCount = result.reusedFileCount
                 self.isBusy = false
                 self.focusSelection()
             } catch is CancellationError {
@@ -225,51 +267,51 @@ final class TagEditorModel: ObservableObject {
         }
     }
 
-    func apply(_ edits: [TagFileEdit]) async -> Bool {
-        guard !isBusy, let folder else { return false }
-        isBusy = true
-        isWriting = true
-        var succeeded = false
-        do {
+    func apply(_ edits: [TagFileEdit]) async throws {
+        guard let folder else { throw TagEditorError.message("Choose a music folder first.") }
+        try await performWrite {
             try await historyStore.apply(edits, folder: folder) { [weak self] text in
                 await self?.updateWriteProgress(text)
             }
-            succeeded = true
-        } catch { errorMessage = error.localizedDescription }
-        await reloadHistory()
-        isWriting = false
-        isBusy = false
-        if source == .library {
-            NotificationCenter.default.post(name: .musicTrackMetadataDidChange, object: nil)
         }
-        refresh()
-        return succeeded
     }
 
-    func undo(_ operation: TagHistoryOperation) async -> Bool {
-        guard !isBusy else { return false }
+    func undo(_ operation: TagHistoryOperation) async throws {
+        try await performWrite {
+            try await historyStore.undo(operation) { [weak self] text in await self?.updateWriteProgress(text) }
+        }
+    }
+
+    private func performWrite(_ action: () async throws -> Void) async throws {
+        guard !isBusy else { throw TagEditorError.message("Wait for the current operation to finish.") }
         isBusy = true
         isWriting = true
-        var succeeded = false
-        do {
-            try await historyStore.undo(operation) { [weak self] text in await self?.updateWriteProgress(text) }
-            succeeded = true
-        } catch { errorMessage = error.localizedDescription }
+        var failure: Error?
+        do { try await action() }
+        catch { failure = error }
         await reloadHistory()
         isWriting = false
         isBusy = false
-        if source == .library {
+        if source == .library && (failure == nil || history.contains(where: \.requiresRecovery)) {
             NotificationCenter.default.post(name: .musicTrackMetadataDidChange, object: nil)
         }
         refresh()
-        return succeeded
+        if let failure { throw failure }
     }
 
     private func updateWriteProgress(_ value: String) { progress = value }
     private func updateProgress(_ value: String, id: UUID) { if scanID == id { progress = value } }
     private func reloadHistory() async {
-        do { history = try await historyStore.operations() }
-        catch { errorMessage = "Could not load edit history: \(error.localizedDescription)" }
+        do {
+            let result = try await historyStore.load()
+            history = result.operations
+            historyWarning = result.unreadable.isEmpty ? nil :
+                "Some edit records could not be read. Their backup folders were kept:\n" +
+                result.unreadable.map(\.path).joined(separator: "\n")
+        } catch {
+            history = []
+            historyWarning = "Could not load edit history: \(error.localizedDescription)"
+        }
     }
 
     func artists(in files: [TagFileSnapshot]) -> [TagEditorGroup] {
@@ -295,16 +337,6 @@ final class TagEditorModel: ObservableObject {
             return CombinedArtistNameParser.names(from: file.artist, separatorCharacters: defaults.string(forKey: PlayerSettingsKey.smartArtistSeparatorCharacters) ?? SmartArtistGroupingSettings.defaultSeparatorCharacters)
         }
         return [file.artist]
-    }
-
-    private func indexAlbumIDs() {
-        let credits = Dictionary(grouping: files, by: \.album).mapValues { Set($0.map(\.albumArtist)) }
-        albumIDsByFile = Dictionary(uniqueKeysWithValues: files.map { file in
-            let artist = file.text(.albumArtist).isEmpty
-                ? AlbumArtistNameResolver.canonicalName(for: file.artist, among: credits[file.album] ?? [])
-                : file.albumArtist
-            return (file.id, artist + "\u{0}" + file.album)
-        })
     }
 
     func files(on page: TagEditorPage) -> [TagFileSnapshot] {

@@ -1,66 +1,60 @@
-//
-//  MusicLibraryViewModel.swift
-//  MediaPlayer
-//
-//
-
 import Combine
 import Foundation
 import MusicKit
 import OSLog
 
+extension Notification.Name {
+    static let trackfoldPlaybackStarted = Notification.Name("trackfold.playbackStarted")
+}
+
 @MainActor
 final class MusicLibraryViewModel: ObservableObject {
     @Published private(set) var authorizationStatus = MusicAuthorization.currentStatus
     @Published private(set) var songs: [Song] = []
-    @Published private(set) var filteredSongs: [Song] = []
-    @Published private(set) var filteredArtists: [LibraryArtist] = []
-    @Published private(set) var filteredAlbums: [LibraryAlbum] = []
-    @Published private(set) var playlists: [Playlist] = []
-    @Published private(set) var filteredPlaylists: [Playlist] = []
+    @Published private(set) var results = LibraryResults()
+    @Published private(set) var preferences: LibraryPreferences
     @Published private(set) var isLoading = false
+    @Published private(set) var isFiltering = false
     @Published private(set) var errorMessage: String?
+    @Published private(set) var revision = 0
+    @Published private(set) var revealRequest: SongReveal?
+
+    struct SongReveal: Equatable {
+        let id = UUID()
+        let songID: MusicItemID
+    }
+
     @Published var searchText = "" {
         didSet {
-            refreshFilteredContent(debounce: true)
+            if searchText != oldValue { refreshFilteredContent(debounce: true) }
         }
     }
     @Published var sortOption: MusicLibrarySortOption {
         didSet {
-            defaults.set(
-                sortOption.rawValue,
-                forKey: PlayerSettingsKey.librarySortOption
-            )
+            defaults.set(sortOption.rawValue, forKey: PlayerSettingsKey.librarySortOption)
             refreshFilteredContent()
         }
     }
     @Published var section: MusicLibrarySection {
         didSet {
-            defaults.set(
-                section.rawValue,
-                forKey: PlayerSettingsKey.librarySection
-            )
+            guard section != oldValue else { return }
+            defaults.set(section.rawValue, forKey: PlayerSettingsKey.librarySection)
+            results = LibraryResults()
+            refreshFilteredContent()
         }
     }
 
     private let service: any MusicLibraryLoading
     private let defaults: UserDefaults
-    private var songsBySortOption: [MusicLibrarySortOption: [Song]] = [:]
-    private var artists: [LibraryArtist] = []
-    private var albums: [LibraryAlbum] = []
+    private var content: MusicLibraryContent?
+    private var playlists: [Playlist] = []
     private var filteringTask: Task<Void, Never>?
     private var groupingTask: Task<Void, Never>?
-    private var hasLoadedLibrary = false
-#if os(macOS)
-    private var metadataChangesCancellable: AnyCancellable?
+    private var grouping = ArtistGrouping()
+    private var observers = Set<AnyCancellable>()
     private var needsReloadAfterCurrentLoad = false
-#endif
-    private var smartArtistSeparatorCharacters =
-        SmartArtistGroupingSettings.defaultSeparatorCharacters
-    private var usesSmartArtistGrouping = false
     private let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "PlayerApp",
-        category: "MusicLibrary"
+        subsystem: Bundle.main.bundleIdentifier ?? "PlayerApp", category: "MusicLibrary"
     )
 
     init(
@@ -69,270 +63,225 @@ final class MusicLibraryViewModel: ObservableObject {
     ) {
         self.service = service
         self.defaults = defaults
+        preferences = LibraryPreferences(defaults: defaults)
         sortOption = defaults.string(forKey: PlayerSettingsKey.librarySortOption)
-            .flatMap(MusicLibrarySortOption.init(rawValue:))
-            ?? .title
+            .flatMap(MusicLibrarySortOption.init(rawValue:)) ?? .title
         section = defaults.string(forKey: PlayerSettingsKey.librarySection)
-            .flatMap(MusicLibrarySection.init(rawValue:))
-            ?? .songs
+            .flatMap(MusicLibrarySection.init(rawValue:)) ?? .songs
+        NotificationCenter.default.publisher(for: .trackfoldPlaybackStarted)
+            .sink { [weak self] notification in
+                guard let id = notification.object as? String else { return }
+                Task { @MainActor in self?.recordPlayback(id) }
+            }
+            .store(in: &observers)
 #if os(macOS)
-        metadataChangesCancellable = NotificationCenter.default.publisher(for: .musicTrackMetadataDidChange)
+        NotificationCenter.default.publisher(for: .musicTrackMetadataDidChange)
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    if self.isLoading {
-                        self.needsReloadAfterCurrentLoad = true
+                    if isLoading {
+                        needsReloadAfterCurrentLoad = true
                     } else {
-                        await self.loadLibrary()
+                        await loadLibrary()
                     }
                 }
             }
+            .store(in: &observers)
 #endif
     }
 
-    var sortedSongs: [Song] {
-        songsBySortOption[sortOption] ?? []
+    var isEmpty: Bool { songs.isEmpty && playlists.isEmpty }
+
+    var sortedSongs: [Song] { content?.sorted[sortOption]?.map(\.song) ?? [] }
+
+    func playlist(id: MusicItemID) -> Playlist? {
+        playlists.first { $0.id == id }
     }
 
-    var isEmpty: Bool {
-        songs.isEmpty && playlists.isEmpty
+    func requestReveal(_ id: MusicItemID) {
+        guard content?.records[id] != nil else {
+            errorMessage = "The current song is not in this library."
+            return
+        }
+        revealRequest = SongReveal(songID: id)
+    }
+
+    func finishReveal() { revealRequest = nil }
+
+    func setFavorites(_ ids: Set<String>, enabled: Bool) {
+        if enabled {
+            preferences.favorites.formUnion(ids)
+        } else {
+            preferences.favorites.subtract(ids)
+        }
+        savePreferences(refresh: .favorites)
+    }
+
+    func quickSearch(_ text: String) async throws -> [Song] {
+        guard let content else { return [] }
+        return try await content.quickSearch(text: text, sort: sortOption, preferences: preferences)
     }
 
     func artist(containing song: Song) -> LibraryArtist? {
-        if usesSmartArtistGrouping {
-            let preferredArtistNames = MusicLibraryGrouping.artistNames(
-                for: song,
-                usesSmartArtistGrouping: true,
-                artistSeparatorCharacters: smartArtistSeparatorCharacters
-            )
-
-            for artistName in preferredArtistNames {
-                if let artist = artists.first(where: { $0.name == artistName }) {
-                    return artist
-                }
-            }
+        guard let content else { return nil }
+        for name in content.records[song.id]?.artistNames ?? [] {
+            if let artist = artist(id: name) { return artist }
         }
-
-        return artists.first { artist in
-            artist.songs.contains(where: { $0.id == song.id })
-        }
+        return content.artists.first { $0.songs.contains { $0.id == song.id } }
     }
 
     func album(containing song: Song) -> LibraryAlbum? {
-        albums.first { album in
-            album.songs.contains(where: { $0.id == song.id })
-        }
+        content?.albums.first { $0.songs.contains { $0.id == song.id } }
     }
 
     func artist(id: LibraryArtist.ID) -> LibraryArtist? {
-        artists.first(where: { $0.id == id })
+        content?.artists.first { $0.id == id }
     }
 
     func album(id: LibraryAlbum.ID) -> LibraryAlbum? {
-        albums.first(where: { $0.id == id })
+        content?.albums.first { $0.id == id }
     }
 
-    func configureSmartArtistGrouping(
-        isEnabled: Bool,
-        separatorCharacters: String
-    ) {
-        let normalizedSeparatorCharacters =
-            SmartArtistGroupingSettings
-            .normalizedSeparatorCharacters(separatorCharacters)
-        let wasEnabled = usesSmartArtistGrouping
-        let separatorsChanged = smartArtistSeparatorCharacters
-            != normalizedSeparatorCharacters
+    func bucket(id: String, section: MusicLibrarySection) -> LibraryBucket? {
+        (section == .genres ? content?.genres : content?.years)?.first { $0.id == id }
+    }
 
-        guard wasEnabled != isEnabled || separatorsChanged else {
-            return
+    func toggleFavorite(_ id: MusicItemID) {
+        preferences.favorites.formSymmetricDifference([id.rawValue])
+        savePreferences(refresh: .favorites)
+    }
+
+    func toggleArtistPin(_ id: String) {
+        preferences.pinnedArtists.formSymmetricDifference([id])
+        savePreferences(refresh: .artists)
+    }
+
+    func toggleAlbumPin(_ id: LibraryAlbum.ID) {
+        preferences.pinnedAlbums.formSymmetricDifference([id])
+        savePreferences(refresh: .albums)
+    }
+
+    func recordPlayback(_ id: String, at date: Date = Date()) {
+        preferences.record(id, at: date)
+        savePreferences(refresh: .recentlyPlayed)
+    }
+
+    func savePlaylist(_ playlist: SmartPlaylist) {
+        guard playlist.isValid else { return }
+        var updated = playlist
+        updated.name = updated.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let index = preferences.smartPlaylists.firstIndex(where: { $0.id == playlist.id }) {
+            preferences.smartPlaylists[index] = updated
+        } else {
+            preferences.smartPlaylists.append(updated)
         }
+        savePreferences(refresh: .smartPlaylists)
+    }
 
-        usesSmartArtistGrouping = isEnabled
-        smartArtistSeparatorCharacters = normalizedSeparatorCharacters
-        guard hasLoadedLibrary else {
-            return
-        }
+    func deletePlaylist(_ id: UUID) {
+        preferences.smartPlaylists.removeAll { $0.id == id }
+        savePreferences(refresh: .smartPlaylists)
+    }
 
-        guard wasEnabled != isEnabled || isEnabled else {
-            return
-        }
+    func songs(for playlist: SmartPlaylist) async -> [Song] {
+        await playlist.evaluate(records: content?.titles ?? [], favorites: preferences.favorites)
+    }
 
+    private func savePreferences(refresh target: MusicLibrarySection) {
+        preferences.save(to: defaults)
+        if section == target { refreshFilteredContent() }
+    }
+
+    func configureSmartArtistGrouping(isEnabled: Bool, separatorCharacters: String) {
+        let new = ArtistGrouping(
+            enabled: isEnabled,
+            separators: SmartArtistGroupingSettings.normalizedSeparatorCharacters(separatorCharacters)
+        )
+        guard new != grouping else { return }
+        grouping = new
+        guard content != nil, !isLoading else { return }
         groupingTask?.cancel()
-        let songs = songs
-        let playlists = playlists
-
-        groupingTask = Task { [weak self] in
-            let content = await Task.detached(priority: .userInitiated) {
-                MusicLibraryContent.build(
-                    from: songs,
-                    usesSmartArtistGrouping: isEnabled,
-                    artistSeparatorCharacters: normalizedSeparatorCharacters
-                )
-            }.value
-
-            guard !Task.isCancelled else {
-                return
-            }
-
-            self?.apply(content, songs: songs, playlists: playlists)
+        groupingTask = Task { [weak self, songs] in
+            guard let updated = try? await MusicLibraryContent.updating(nil, from: songs, grouping: new),
+                  !Task.isCancelled, let self else { return }
+            content = updated
+            revision += 1
+            refreshFilteredContent()
         }
     }
 
     private func refreshFilteredContent(debounce: Bool = false) {
         filteringTask?.cancel()
-
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            filteredSongs = sortedSongs
-            filteredArtists = artists
-            filteredAlbums = albums
-            filteredPlaylists = playlists
-            return
-        }
-
-        let songs = sortedSongs
-        let artists = artists
-        let albums = albums
-        let playlists = playlists
-
-        filteringTask = Task { [weak self] in
-            if debounce {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-            }
-
-            guard !Task.isCancelled else {
-                return
-            }
-
-            let filteredContent = await Task.detached(priority: .userInitiated) {
-                MusicLibraryFiltering.filteredContent(
-                    query: query,
-                    songs: songs,
-                    artists: artists,
-                    albums: albums,
-                    playlists: playlists
+        guard let content else { return }
+        isFiltering = true
+        let previousSearch = results.search
+        filteringTask = Task { [weak self, searchText, section, sortOption, preferences, playlists] in
+            do {
+                if debounce && !searchText.isEmpty {
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                let filtered = try await content.results(
+                    section: section, sort: sortOption, preferences: preferences,
+                    text: searchText, playlists: playlists, previousSearch: previousSearch
                 )
-            }.value
-
-            guard !Task.isCancelled else {
-                return
+                try Task.checkCancellation()
+                self?.results = filtered
+                self?.isFiltering = false
+            } catch {
+                if !Task.isCancelled { self?.isFiltering = false }
             }
-
-            self?.applyFilteredContent(filteredContent)
         }
     }
 
     func loadIfAuthorized() async {
         authorizationStatus = MusicAuthorization.currentStatus
-        guard authorizationStatus == .authorized else {
-            return
-        }
-
-        guard !hasLoadedLibrary else {
-            return
-        }
-
+        guard authorizationStatus == .authorized, content == nil else { return }
         await loadLibrary()
     }
 
     func requestAuthorization() async {
         authorizationStatus = await MusicAuthorization.request()
-        guard authorizationStatus == .authorized else {
-            return
-        }
-
+        guard authorizationStatus == .authorized else { return }
         await loadLibrary()
     }
 
     func loadLibrary() async {
-        guard !isLoading else {
-            return
-        }
-
+        guard !isLoading else { return }
         isLoading = true
         errorMessage = nil
-
         defer {
             isLoading = false
-#if os(macOS)
             if needsReloadAfterCurrentLoad {
                 needsReloadAfterCurrentLoad = false
                 Task { await self.loadLibrary() }
             }
-#endif
         }
-
         do {
             async let loadedSongs = service.fetchSongs()
             async let loadedPlaylists = service.fetchPlaylists()
-
             let (songs, playlists) = try await (loadedSongs, loadedPlaylists)
-            var groupingPreference = usesSmartArtistGrouping
-            var separatorPreference = smartArtistSeparatorCharacters
-            var content = await buildLibraryContent(
-                from: songs,
-                usesSmartArtistGrouping: groupingPreference,
-                artistSeparatorCharacters: separatorPreference
-            )
-
-            while groupingPreference != usesSmartArtistGrouping
-                || separatorPreference != smartArtistSeparatorCharacters {
-                groupingPreference = usesSmartArtistGrouping
-                separatorPreference = smartArtistSeparatorCharacters
-                content = await buildLibraryContent(
-                    from: songs,
-                    usesSmartArtistGrouping: groupingPreference,
-                    artistSeparatorCharacters: separatorPreference
-                )
+            groupingTask?.cancel()
+            while true {
+                let preference = grouping
+                let updated = try await MusicLibraryContent.updating(content, from: songs, grouping: preference)
+                try Task.checkCancellation()
+                guard preference == grouping else { continue }
+                if content?.revision != updated.revision {
+                    content = updated
+                    self.songs = songs
+                    revision += 1
+                }
+                self.playlists = playlists
+                refreshFilteredContent()
+                break
             }
-
-            apply(content, songs: songs, playlists: playlists)
-            hasLoadedLibrary = true
+        } catch is CancellationError {
+            return
         } catch {
-            report("Could not load your music library.", error: error)
+            logger.error("Could not load music library. \(error.localizedDescription, privacy: .public)")
+            errorMessage = "Could not load your music library."
         }
     }
 
-    func clearError() {
-        errorMessage = nil
-    }
-
-    private func report(_ message: String, error: Error) {
-        logger.error("\(message, privacy: .public) \(error.localizedDescription, privacy: .public)")
-        errorMessage = message
-    }
-
-    private func apply(
-        _ content: MusicLibraryContent,
-        songs: [Song],
-        playlists: [Playlist]
-    ) {
-        self.songs = songs
-        self.playlists = playlists
-        songsBySortOption = content.songsBySortOption
-        artists = content.artists
-        albums = content.albums
-        refreshFilteredContent()
-    }
-
-    private func applyFilteredContent(_ content: MusicLibraryFilteredContent) {
-        filteredSongs = content.songs
-        filteredArtists = content.artists
-        filteredAlbums = content.albums
-        filteredPlaylists = content.playlists
-    }
-
-    private func buildLibraryContent(
-        from songs: [Song],
-        usesSmartArtistGrouping: Bool,
-        artistSeparatorCharacters: String
-    ) async -> MusicLibraryContent {
-        await Task.detached(priority: .userInitiated) {
-            MusicLibraryContent.build(
-                from: songs,
-                usesSmartArtistGrouping: usesSmartArtistGrouping,
-                artistSeparatorCharacters: artistSeparatorCharacters
-            )
-        }.value
-    }
+    func clearError() { errorMessage = nil }
 }

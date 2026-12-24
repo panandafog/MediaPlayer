@@ -90,20 +90,11 @@ struct CompactPlayerOptionsMenu: View {
 #if os(macOS)
     private var macOSOptionsPopover: some View {
         VStack(alignment: .leading, spacing: Layout.popoverRowSpacing) {
-            ForEach(PlaybackMode.allCases) { mode in
-                Button {
-                    isShowingOptions = false
-                    onSelectPlaybackMode(mode)
-                } label: {
-                    Label {
-                        Text(mode.title)
-                    } icon: {
-                        Image(systemName: mode == playbackMode ? "checkmark" : mode.systemImage)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
+            PlaybackModeMenuContent(playbackMode: playbackMode) { mode in
+                isShowingOptions = false
+                onSelectPlaybackMode(mode)
             }
+            .buttonStyle(.plain)
 
             Divider()
 
@@ -150,17 +141,55 @@ private struct PlaybackModeMenu: View {
 private struct PlaybackModeMenuContent: View {
     let playbackMode: PlaybackMode
     let onSelect: (PlaybackMode) -> Void
+    @EnvironmentObject private var player: MusicPlayerViewModel
 
     var body: some View {
-        ForEach(PlaybackMode.allCases) { mode in
+        Button {
+            var mode = playbackMode
+            mode.shuffle.toggle()
+            onSelect(mode)
+        } label: {
+            Label("Shuffle", systemImage: playbackMode.shuffle ? "checkmark" : "shuffle")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        Divider()
+        ForEach(PlaybackMode.Repeat.allCases, id: \.self) { option in
             Button {
-                onSelect(mode)
+                onSelect(PlaybackMode(shuffle: playbackMode.shuffle, repeatMode: option))
             } label: {
-                Label {
-                    Text(mode.title)
-                } icon: {
-                    Image(systemName: mode == playbackMode ? "checkmark" : mode.systemImage)
-                }
+                Label(option.title, systemImage: playbackMode.repeatMode == option ? "checkmark" : option.systemImage)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        Divider()
+        SleepTimerMenu(player: player)
+    }
+}
+
+struct SleepTimerMenu: View {
+    private let player: MusicPlayerViewModel
+    @ObservedObject private var timer: PlaybackSleepTimer
+
+    init(player: MusicPlayerViewModel) {
+        self.player = player
+        self.timer = player.sleepTimer
+    }
+
+    var body: some View {
+        Menu {
+            if let deadline = timer.deadline {
+                Text("Pauses at \(deadline.formatted(date: .omitted, time: .shortened))")
+                Button("Cancel Timer", action: timer.cancel)
+                Divider()
+            }
+            ForEach([5, 15, 30, 45, 60, 90], id: \.self) { minutes in
+                Button("\(minutes) minutes") { player.setSleepTimer(minutes: minutes) }
+            }
+        } label: {
+            if let deadline = timer.deadline {
+                Label("Sleep at \(deadline.formatted(date: .omitted, time: .shortened))", systemImage: "moon.fill")
+            } else {
+                Label("Sleep Timer", systemImage: "moon")
             }
         }
     }

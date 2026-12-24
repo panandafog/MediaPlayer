@@ -1,70 +1,104 @@
-//
-//  PlaybackRestorationStore.swift
-//  MediaPlayer
-//
-
 import Foundation
 import MusicKit
 
-nonisolated struct PlaybackRestorationSnapshot: Equatable, Sendable {
+struct PlaybackRestorationSnapshot: Equatable {
     let queueSongIDs: [MusicItemID]
-    let currentSongID: MusicItemID
+    let currentIndex: Int
     let playbackTime: TimeInterval
+    var mode = PlaybackMode()
+    var originalIndices: [Int] = []
+    var sources: [Int: PlaylistPosition] = [:]
+
+    func restore<Track>(lookup: (MusicItemID) -> Track?) -> PlaybackQueue<Track>? {
+        PlaybackQueue(
+            restoring: queueSongIDs.map(lookup), index: currentIndex,
+            mode: mode, originalIndices: originalIndices, sources: sources
+        )
+    }
 }
 
 @MainActor
 final class PlaybackRestorationStore {
-    private enum Key {
-        static let queueSongIDs = "queueSongIDs"
-        static let currentSongID = "currentSongID"
-        static let playbackTime = "playbackTime"
+    private struct SavedQueue: Codable {
+        let revision: UUID
+        let songs: [String]
+        let index: Int
+        let mode: PlaybackMode
+        let originalIndices: [Int]
+        let sources: [Int: PlaylistPosition]?
+    }
+
+    private struct Cursor: Codable {
+        let revision: UUID
+        let index: Int
+        let time: TimeInterval
     }
 
     private let defaults: UserDefaults
-    private let keyPrefix: String
+    private let keyPrefix = "playback.restoration."
+    private let file: URL
+    private var revision: UUID?
 
-    init(
-        defaults: UserDefaults = .standard,
-        keyPrefix: String = "playback.restoration"
-    ) {
+    init(defaults: UserDefaults = .standard, directory: URL = URL.applicationSupportDirectory) {
         self.defaults = defaults
-        self.keyPrefix = keyPrefix
+        file = directory.appending(path: "Trackfold/PlaybackQueue.json")
     }
 
     func load() -> PlaybackRestorationSnapshot? {
-        guard let currentSongID = defaults.string(forKey: key(for: Key.currentSongID)) else {
-            return nil
+        guard let data = try? Data(contentsOf: file),
+              let saved = try? JSONDecoder().decode(SavedQueue.self, from: data),
+              saved.songs.indices.contains(saved.index) else {
+            return legacySnapshot()
         }
-
-        let storedPlaybackTime = defaults.double(forKey: key(for: Key.playbackTime))
-        let playbackTime = storedPlaybackTime.isFinite ? max(storedPlaybackTime, 0) : 0
-        let queueSongIDs = defaults
-            .stringArray(forKey: key(for: Key.queueSongIDs))?
-            .map(MusicItemID.init(rawValue:)) ?? []
-
+        revision = saved.revision
+        let cursor = defaults.data(forKey: keyPrefix + "cursor")
+            .flatMap { try? JSONDecoder().decode(Cursor.self, from: $0) }
+        let valid = cursor.flatMap {
+            $0.revision == saved.revision && saved.songs.indices.contains($0.index) ? $0 : nil
+        }
         return PlaybackRestorationSnapshot(
-            queueSongIDs: queueSongIDs,
-            currentSongID: MusicItemID(rawValue: currentSongID),
-            playbackTime: playbackTime
+            queueSongIDs: saved.songs.map(MusicItemID.init(rawValue:)),
+            currentIndex: valid?.index ?? saved.index,
+            playbackTime: max(0, valid?.time ?? 0),
+            mode: saved.mode,
+            originalIndices: saved.originalIndices,
+            sources: saved.sources ?? [:]
         )
     }
 
-    func save(_ snapshot: PlaybackRestorationSnapshot) {
-        defaults.set(
-            snapshot.queueSongIDs.map(\.rawValue),
-            forKey: key(for: Key.queueSongIDs)
+    private func legacySnapshot() -> PlaybackRestorationSnapshot? {
+        guard let current = defaults.string(forKey: keyPrefix + "currentSongID") else { return nil }
+        var songs = defaults.stringArray(forKey: keyPrefix + "queueSongIDs") ?? []
+        if !songs.contains(current) { songs = [current] }
+        let time = defaults.double(forKey: keyPrefix + "playbackTime")
+        return PlaybackRestorationSnapshot(
+            queueSongIDs: songs.map(MusicItemID.init(rawValue:)),
+            currentIndex: songs.firstIndex(of: current) ?? 0,
+            playbackTime: time.isFinite ? max(0, time) : 0
         )
-        defaults.set(snapshot.currentSongID.rawValue, forKey: key(for: Key.currentSongID))
-        defaults.set(snapshot.playbackTime, forKey: key(for: Key.playbackTime))
     }
 
-    func clear() {
-        defaults.removeObject(forKey: key(for: Key.queueSongIDs))
-        defaults.removeObject(forKey: key(for: Key.currentSongID))
-        defaults.removeObject(forKey: key(for: Key.playbackTime))
+    func save(_ snapshot: PlaybackRestorationSnapshot) throws {
+        let saved = SavedQueue(
+            revision: UUID(), songs: snapshot.queueSongIDs.map(\.rawValue),
+            index: snapshot.currentIndex, mode: snapshot.mode, originalIndices: snapshot.originalIndices,
+            sources: snapshot.sources.isEmpty ? nil : snapshot.sources
+        )
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(saved).write(to: file, options: .atomic)
+        revision = saved.revision
+        savePosition(index: saved.index, time: snapshot.playbackTime)
+        for key in ["queueSongIDs", "currentSongID", "playbackTime"] {
+            defaults.removeObject(forKey: keyPrefix + key)
+        }
     }
 
-    private func key(for component: String) -> String {
-        "\(keyPrefix).\(component)"
+    // Progress ticks should never rewrite a large playlist.
+    func savePosition(index: Int, time: TimeInterval) {
+        guard let revision else { return }
+        let cursor = Cursor(revision: revision, index: index, time: time.isFinite ? max(0, time) : 0)
+        if let data = try? JSONEncoder().encode(cursor) {
+            defaults.set(data, forKey: keyPrefix + "cursor")
+        }
     }
 }

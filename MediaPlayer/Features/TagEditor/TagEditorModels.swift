@@ -41,7 +41,9 @@ nonisolated struct TagFileSnapshot: Identifiable, Codable, Sendable {
     let size: Int64
     let modified: Date?
     let artworkCount: Int
-    let artworkThumbnail: Data?
+    var artworkThumbnail: Data?
+    // Older history journals predate content fingerprints. Only new edits need one.
+    var contentHash: String? = nil
     var id: String { url.standardizedFileURL.path }
     func values(_ field: TagField) -> [String] { properties[field.rawValue] ?? [] }
     func text(_ field: TagField) -> String { values(field).joined(separator: "; ") }
@@ -85,6 +87,7 @@ nonisolated enum TagEditPlan {
             throw TagEditorError.message("Enter the new artist name.")
         }
         return try files.compactMap { file in
+            try Task.checkCancellation()
             var values = replacements
             if let rename = artistRename {
                 var matched = false
@@ -95,13 +98,17 @@ nonisolated enum TagEditPlan {
                 }
                 guard matched else { throw TagEditorError.message("Could not locate \(rename.name) in the credits of \(file.title).") }
             }
-            let changes = TagField.allCases.compactMap { field -> TagPropertyChange? in
-                guard let after = values[field], after != file.values(field) else { return nil }
-                return TagPropertyChange(field: field, before: file.values(field), after: after)
-            }
-            let artwork = artwork?.data == nil && file.artworkCount == 0 ? nil : artwork
-            return changes.isEmpty && artwork == nil ? nil : TagFileEdit(original: file, changes: changes, artwork: artwork)
+            return edit(file, values: values, artwork: artwork)
         }
+    }
+
+    static func edit(_ file: TagFileSnapshot, values: [TagField: [String]], artwork: TagArtworkEdit? = nil) -> TagFileEdit? {
+        let changes = TagField.allCases.compactMap { field -> TagPropertyChange? in
+            guard let after = values[field], after != file.values(field) else { return nil }
+            return TagPropertyChange(field: field, before: file.values(field), after: after)
+        }
+        let artwork = artwork?.data == nil && file.artworkCount == 0 ? nil : artwork
+        return changes.isEmpty && artwork == nil ? nil : TagFileEdit(original: file, changes: changes, artwork: artwork)
     }
 }
 
@@ -134,9 +141,24 @@ nonisolated struct TagScanResult: Sendable {
     var files: [TagFileSnapshot]
     var issues: [TagEditorIssue]
     var excludedLibraryItems = 0
+    var reusedFileCount = 0
+    var albumIDs: [String: String] = [:]
 }
 
 nonisolated enum TagEditorAnalysis {
+    static func albumIDs(in files: [TagFileSnapshot]) -> [String: String] {
+        let credits = Dictionary(grouping: files, by: \.album).mapValues { Set($0.map(\.albumArtist)) }
+        var index: [String: String] = [:]
+        index.reserveCapacity(files.count)
+        for file in files {
+            let artist = file.text(.albumArtist).isEmpty
+                ? AlbumArtistNameResolver.canonicalName(for: file.artist, among: credits[file.album] ?? [])
+                : file.albumArtist
+            index[file.id] = artist + "\u{0}" + file.album
+        }
+        return index
+    }
+
     static func basicIssues(in files: [TagFileSnapshot]) -> [TagEditorIssue] {
         var issues: [TagEditorIssue] = []
         for file in files {

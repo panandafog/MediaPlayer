@@ -3,10 +3,12 @@ name: Build
 on:
   push:
     branches:
+      - master
       - main
       - dev
   pull_request:
     branches:
+      - master
       - main
       - dev
   workflow_dispatch:
@@ -66,6 +68,29 @@ jobs:
             -configuration Debug \
             -destination 'platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/MediaPlayerDerivedData-tests" \
+            -resultBundlePath "$RUNNER_TEMP/TrackfoldTests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             -only-testing:MediaPlayerTests \
             test
+
+      - name: Verify edited files with Mutagen
+        run: |
+          python3 -m venv "$RUNNER_TEMP/trackfold-verifier"
+          "$RUNNER_TEMP/trackfold-verifier/bin/python" -m pip install -r Scripts/tag-editor-fixtures-requirements.txt
+          xcrun xcresulttool export attachments \
+            --path "$RUNNER_TEMP/TrackfoldTests.xcresult" \
+            --output-path "$RUNNER_TEMP/trackfold-edits" \
+            --filter 'trackfold-*'
+          "$RUNNER_TEMP/trackfold-verifier/bin/python" Scripts/verify-tag-editor.py "$RUNNER_TEMP/trackfold-edits"
+
+      - name: Check incremental scan performance
+        run: |
+          python3 Scripts/benchmark-tag-editor.py --sizes 1000 --check \
+            --derived-data "$RUNNER_TEMP/MediaPlayerDerivedData-tests" \
+            --report "$RUNNER_TEMP/trackfold-benchmark.json"
+          {
+            echo '### Tag Editor benchmark'
+            echo '~~~json'
+            cat "$RUNNER_TEMP/trackfold-benchmark.json"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"

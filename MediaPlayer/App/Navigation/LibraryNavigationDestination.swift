@@ -10,23 +10,35 @@ import SwiftUI
 enum LibraryNavigationDestination: Hashable {
     case artist(LibraryArtist.ID)
     case album(LibraryAlbum.ID)
+    case bucket(MusicLibrarySection, String)
+    case playlist(MusicItemID)
+    case smartPlaylist(UUID)
 }
 
 struct LibraryNavigationDestinationView: View {
     let destination: LibraryNavigationDestination
     @ObservedObject var library: MusicLibraryViewModel
-    let currentSongState: CurrentSongState
-    let onPlay: (Song, [Song]) -> Void
+    let player: MusicPlayerViewModel
 
     @ViewBuilder
     var body: some View {
         switch destination {
+        case let .bucket(section, id):
+            LibraryBucketView(section: section, id: id, player: player)
+        case let .smartPlaylist(id):
+            SmartPlaylistDetail(id: id, player: player)
+        case let .playlist(id):
+            if let playlist = library.playlist(id: id) {
+                PlaylistDetailView(playlist: playlist, player: player)
+                    .id(playlist.id)
+            } else {
+                unavailableView
+            }
         case let .artist(id):
             if let artist = library.artist(id: id) {
                 ArtistDetailView(
                     artist: artist,
-                    currentSongState: currentSongState,
-                    onPlay: onPlay
+                    player: player
                 )
             } else {
                 unavailableView
@@ -35,8 +47,7 @@ struct LibraryNavigationDestinationView: View {
             if let album = library.album(id: id) {
                 AlbumDetailView(
                     album: album,
-                    currentSongState: currentSongState,
-                    onPlay: onPlay
+                    player: player
                 )
             } else {
                 unavailableView

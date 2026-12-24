@@ -4,9 +4,14 @@ import SwiftUI
 
 struct TagEditorView: View {
     @ObservedObject var model: TagEditorModel
-    @State private var editingFiles: [TagFileSnapshot] = []
-    @State private var editingArtist: String?
-    @State private var showsEditor = false
+    private struct EditorSelection: Identifiable {
+        let id = UUID()
+        let files: [TagFileSnapshot]
+        let artist: String?
+        let tool: TagBatchTool
+    }
+
+    @State private var editor: EditorSelection?
     @State private var showsHistory = false
 
     var body: some View {
@@ -15,7 +20,7 @@ struct TagEditorView: View {
             Divider()
             NavigationSplitView {
                 List(selection: Binding<TagEditorPage?>(get: { model.section }, set: {
-                    if let value = $0 { model.section = value; model.path = []; model.selection = [] }
+                    if let value = $0 { model.section = value; model.path = [] }
                 })) {
                     Label("Tracks", systemImage: "music.note.list").tag(TagEditorPage.tracks)
                     Label("Artists", systemImage: "music.mic").tag(TagEditorPage.artists)
@@ -24,7 +29,7 @@ struct TagEditorView: View {
                 }
                 .navigationSplitViewColumnWidth(min: 140, ideal: 175)
             } detail: {
-                NavigationStack(path: Binding(get: { model.path }, set: { model.path = $0; model.selection = [] })) {
+                NavigationStack(path: $model.path) {
                     page(model.section)
                         .navigationDestination(for: TagEditorPage.self) { page($0) }
                 }
@@ -35,19 +40,31 @@ struct TagEditorView: View {
         .frame(minWidth: 800, minHeight: 560)
         .toolbar {
             ToolbarItemGroup {
-                Button("Refresh", systemImage: "arrow.clockwise", action: model.refresh)
-                    .disabled(model.isBusy || model.folder == nil)
+                Menu {
+                    Button("Rescan All Files") { model.refresh(forceReload: true) }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                } primaryAction: {
+                    model.refresh()
+                }
+                .disabled(model.isBusy || model.folder == nil)
                 Button("Find Problems", systemImage: "exclamationmark.magnifyingglass", action: model.findDuplicates)
                     .disabled(model.isBusy || model.files.isEmpty)
                 Button("History", systemImage: "clock.arrow.circlepath") { showsHistory = true }
                     .disabled(model.isBusy)
-                Button("Edit Selected…", systemImage: "pencil") { edit(model.selectedFiles) }
-                    .disabled(model.isBusy || model.selectedFiles.isEmpty)
+                Menu {
+                    ForEach(TagBatchTool.allCases) { tool in
+                        Button("\(tool.rawValue)…") { edit(model.selectedFiles, tool: tool) }
+                    }
+                } label: {
+                    Label("Edit Selected…", systemImage: "pencil")
+                } primaryAction: { edit(model.selectedFiles) }
+                .disabled(model.isBusy || model.selectedFiles.isEmpty)
             }
         }
         .task { await model.start() }
-        .sheet(isPresented: $showsEditor) {
-            TagBatchEditorView(model: model, files: editingFiles, artistToRename: editingArtist)
+        .sheet(item: $editor) { selection in
+            TagBatchEditorView(model: model, files: selection.files, artistToRename: selection.artist, tool: selection.tool)
         }
         .sheet(isPresented: $showsHistory) { TagEditorHistoryView(model: model) }
         .alert("Tag Editor", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
@@ -92,10 +109,18 @@ struct TagEditorView: View {
                 if !model.isWriting { Button("Stop", action: model.cancelScan) }
             } else {
                 Text("\(model.files.count) files · \(model.selection.count) selected")
+                if model.reusedFileCount > 0 {
+                    Text("· \(model.reusedFileCount) unchanged")
+                }
             }
             Spacer()
+            if model.historyWarning != nil {
+                Button("History warning — review details") { showsHistory = true }
+                    .disabled(model.isBusy)
+            }
             if model.history.contains(where: \.requiresRecovery) {
                 Button("Interrupted edit — open History") { showsHistory = true }
+                    .disabled(model.isBusy)
             }
         }
         .font(.caption).padding(10)
@@ -167,7 +192,7 @@ struct TagEditorView: View {
         List(groups) { group in
             NavigationLink(value: artists ? TagEditorPage.artist(group.id) : .album(group.id)) {
                 HStack(spacing: 12) {
-                    TagCoverThumbnail(data: group.files.first?.artworkThumbnail)
+                    TagFileCover(model: model, file: group.files.first)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(group.name).font(.headline)
                         Text(group.subtitle).foregroundStyle(.secondary)
@@ -186,13 +211,20 @@ struct TagEditorView: View {
             HStack {
                 Button("Select All") { model.selection = Set(files.map(\.id)) }
                 Button("Edit All Shown…") { edit(files) }.disabled(files.isEmpty || model.isBusy)
+                if case .issue(let kind) = model.currentPage {
+                    if kind == .whitespace || kind == .missingTags {
+                        Button("Clean Up Shown…") { edit(files, tool: .cleanup) }.disabled(files.isEmpty || model.isBusy)
+                    } else if kind == .missingTrackNumber {
+                        Button("Number Shown…") { edit(files, tool: .number) }.disabled(files.isEmpty || model.isBusy)
+                    }
+                }
                 Spacer()
                 Text("\(files.count) tracks").foregroundStyle(.secondary)
             }.padding(10)
             List(selection: $model.selection) {
                 ForEach(files) { file in
                     HStack(spacing: 12) {
-                        TagCoverThumbnail(data: file.artworkThumbnail)
+                        TagFileCover(model: model, file: file)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(file.title).font(.headline)
                             Text("\(file.artist) · \(file.album)").foregroundStyle(.secondary)
@@ -232,11 +264,25 @@ struct TagEditorView: View {
         return nil
     }
 
-    private func edit(_ files: [TagFileSnapshot], artist: String? = nil) {
+    private func edit(_ files: [TagFileSnapshot], artist: String? = nil, tool: TagBatchTool = .manual) {
         guard !files.isEmpty, !model.isBusy else { return }
-        editingFiles = files
-        editingArtist = artist ?? currentArtist
-        showsEditor = true
+        editor = EditorSelection(files: files, artist: artist ?? currentArtist, tool: tool)
+    }
+}
+
+struct TagFileCover: View {
+    let model: TagEditorModel
+    let file: TagFileSnapshot?
+    var size: CGFloat = 44
+    @State private var loaded: (hash: String, data: Data)?
+
+    var body: some View {
+        TagCoverThumbnail(data: loaded?.hash == file?.contentHash ? loaded?.data : nil, size: size)
+            .task(id: file?.contentHash) {
+                guard let file, let hash = file.contentHash,
+                      let data = await model.thumbnail(for: file), !Task.isCancelled else { return }
+                loaded = (hash, data)
+            }
     }
 }
 

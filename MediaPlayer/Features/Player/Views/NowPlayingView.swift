@@ -89,6 +89,7 @@ struct NowPlayingView: View {
             \.colorScheme,
             player.currentSong?.artwork == nil ? colorScheme : .dark
         )
+        .environmentObject(player)
         .sheet(isPresented: $isShowingQueue) {
             PlaybackQueueView(player: player)
         }

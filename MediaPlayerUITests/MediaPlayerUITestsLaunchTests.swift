@@ -9,26 +9,46 @@ import XCTest
 
 final class MediaPlayerUITestsLaunchTests: XCTestCase {
 
+#if !os(macOS)
     override class var runsForEachTargetApplicationUIConfiguration: Bool {
         true
     }
+#endif
 
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
+#if os(macOS)
+    // XCTest's system-wide appearance change waits for unrelated desktop apps.
+    // Override Trackfold's appearance for this launch only.
     @MainActor
-    func testLaunch() throws {
-        let app = XCUIApplication()
-        app.launch()
+    func testLaunchLight() {
+        captureLaunch(appearance: "Light")
+    }
 
-        // Insert steps here to perform after app launch but before taking a screenshot,
-        // such as logging into a test account or navigating somewhere in the app
-        // XCUIAutomation Documentation
-        // https://developer.apple.com/documentation/xcuiautomation
+    @MainActor
+    func testLaunchDark() {
+        captureLaunch(appearance: "Dark")
+    }
+#else
+    @MainActor
+    func testLaunch() {
+        captureLaunch()
+    }
+#endif
+
+    @MainActor
+    private func captureLaunch(appearance: String? = nil) {
+        let app = XCUIApplication()
+        if let appearance {
+            app.launchEnvironment["TRACKFOLD_UI_TEST_APPEARANCE"] = appearance
+        }
+        app.launch()
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
 
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "Launch Screen"
+        attachment.name = appearance.map { "Launch Screen - \($0)" } ?? "Launch Screen"
         attachment.lifetime = .keepAlways
         add(attachment)
     }

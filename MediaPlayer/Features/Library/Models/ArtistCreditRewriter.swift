@@ -13,7 +13,7 @@ nonisolated enum ArtistCreditRewriter {
 
         let separators = SmartArtistGroupingSettings
             .normalizedSeparatorCharacters(separatorCharacters)
-        let wordPattern = #"\s+(?:feat(?:uring)?|ft|with)\.?\s+"#
+        let wordPattern = CombinedArtistNameParser.wordSeparatorPattern
         let pattern = separators.isEmpty
             ? wordPattern
             : "[\(NSRegularExpression.escapedPattern(for: separators))]|\(wordPattern)"

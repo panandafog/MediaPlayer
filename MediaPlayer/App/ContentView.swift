@@ -21,6 +21,8 @@ struct ContentView: View {
     @ObservedObject var mainWindowNavigation: MainWindowNavigation
 #endif
     @State private var navigationPath: [LibraryNavigationDestination] = []
+    @State private var history = LibraryHistory()
+    @State private var isShowingQuickSearch = false
     @State private var bottomAccessoryHeight: CGFloat = 0
     @State private var isShowingNowPlaying = false
     @AppStorage(PlayerSettingsKey.smartArtistSeparatorCharacters)
@@ -82,6 +84,9 @@ struct ContentView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $isShowingQuickSearch) {
+            QuickSearchView(library: library, player: player)
+        }
         .sheet(isPresented: $isShowingSettings) {
             PlayerSettingsView()
         }
@@ -105,11 +110,11 @@ struct ContentView: View {
             }
         }
         .onChange(of: usesSmartArtistGrouping) {
-            navigationPath.removeAll()
+            resetNavigation()
             updateSmartArtistGrouping()
         }
         .onChange(of: smartArtistSeparatorCharacters) {
-            navigationPath.removeAll()
+            resetNavigation()
             updateSmartArtistGrouping()
         }
         .onReceive(library.$songs) { songs in
@@ -138,14 +143,28 @@ struct ContentView: View {
     }
 
     private var navigationContent: some View {
-        NavigationStack(path: $navigationPath) {
+        NavigationStack(path: Binding(
+            get: { navigationPath },
+            set: { newPath in
+                var next = currentPage
+                next.path = newPath
+                navigate(to: next, nativePop: newPath.count < navigationPath.count)
+            }
+        )) {
             MusicLibraryView(
                 library: library,
-                currentSongState: player.currentSongState,
-                onPlay: play
+                player: player
             )
             .navigationTitle(library.section.title)
             .toolbar {
+                if navigationPath.isEmpty && (history.canGoBack || history.canGoForward) {
+                    ToolbarItemGroup(placement: .navigation) {
+                        Button("Back", systemImage: "chevron.backward", action: goBack)
+                            .disabled(!history.canGoBack)
+                        Button("Forward", systemImage: "chevron.forward", action: goForward)
+                            .disabled(!history.canGoForward)
+                    }
+                }
 #if os(macOS)
                 ToolbarItemGroup(placement: .primaryAction) {
                     if library.authorizationStatus == .authorized,
@@ -186,25 +205,26 @@ struct ContentView: View {
                 LibraryNavigationDestinationView(
                     destination: destination,
                     library: library,
-                    currentSongState: player.currentSongState,
-                    onPlay: play
+                    player: player
                 )
+                .toolbar {
+                    if history.canGoForward {
+                        ToolbarItem(placement: .navigation) {
+                            Button("Forward", systemImage: "chevron.forward", action: goForward)
+                        }
+                    }
+                }
             }
         }
+        .environmentObject(library)
         .environment(\.playerAccessoryHeight, bottomAccessoryHeight)
 #if os(iOS)
         .searchable(
             text: $library.searchText,
             placement: .navigationBarDrawer(displayMode: .automatic),
-            prompt: "Track, album, artist, or playlist"
+            prompt: "Search library"
         )
 #endif
-    }
-
-    private func play(_ song: Song, in queue: [Song]) {
-        Task {
-            await player.play(song, in: queue)
-        }
     }
 
     private func refreshLibrary() {
@@ -219,9 +239,17 @@ struct ContentView: View {
 
     private var libraryMenu: some View {
         MusicLibraryMenu(
-            section: $library.section,
+            section: Binding(
+                get: { library.section },
+                set: { section in
+                    if section != library.section { navigate(to: LibraryPage(section: section)) }
+                }
+            ),
             sortOption: $library.sortOption,
             isRefreshing: library.isLoading,
+            player: player,
+            onQuickSearch: quickSearch,
+            onRevealSong: revealSong,
             onRefresh: refreshLibrary
         )
     }
@@ -265,18 +293,61 @@ struct ContentView: View {
         open(.album(album.id))
     }
 
-    private func open(_ destination: LibraryNavigationDestination) {
-        guard navigationPath.last != destination else {
-            return
-        }
+    private var currentPage: LibraryPage {
+        LibraryPage(section: library.section, path: navigationPath, search: library.searchText)
+    }
 
-        if let destinationIndex = navigationPath.lastIndex(of: destination) {
-            navigationPath.removeSubrange(
-                navigationPath.index(after: destinationIndex)..<navigationPath.endIndex
-            )
+    private func resetNavigation() {
+        history = LibraryHistory()
+        navigationPath = []
+        library.finishReveal()
+    }
+
+    private func apply(_ page: LibraryPage) {
+        library.finishReveal()
+        if library.section != page.section { library.section = page.section }
+        if library.searchText != page.search { library.searchText = page.search }
+        if navigationPath != page.path { navigationPath = page.path }
+    }
+
+    private func navigate(to page: LibraryPage, nativePop: Bool = false) {
+        guard page != currentPage else { return }
+        history.record(from: currentPage, to: page, nativePop: nativePop)
+        apply(page)
+    }
+
+    private func goBack() {
+        let page = currentPage
+        if let prior = history.back(from: page) { apply(prior) }
+    }
+
+    private func goForward() {
+        let page = currentPage
+        if let next = history.forward(from: page) { apply(next) }
+    }
+
+    private func quickSearch() {
+#if os(macOS)
+        openWindow(id: QuickSearchView.windowID)
+#else
+        isShowingQuickSearch = true
+#endif
+    }
+
+    private func revealSong() {
+        guard let song = player.currentSong else { return }
+        navigate(to: LibraryPage(section: .songs))
+        library.requestReveal(song.id)
+    }
+
+    private func open(_ destination: LibraryNavigationDestination) {
+        var next = currentPage
+        if let index = navigationPath.lastIndex(of: destination) {
+            next.path = Array(navigationPath.prefix(index + 1))
         } else {
-            navigationPath.append(destination)
+            next.path.append(destination)
         }
+        navigate(to: next)
     }
 
 #if os(macOS)
@@ -285,7 +356,12 @@ struct ContentView: View {
             return
         }
 
-        open(request.destination)
+        switch request.action {
+        case .open(let destination): open(destination)
+        case .revealSong: revealSong()
+        case .back: goBack()
+        case .forward: goForward()
+        }
         mainWindowNavigation.consume(request.id)
     }
 #endif

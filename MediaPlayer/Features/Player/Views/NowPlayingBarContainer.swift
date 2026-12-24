@@ -52,6 +52,7 @@ struct NowPlayingBarContainer: View {
                 )
             }
         }
+        .environmentObject(player)
         .sheet(isPresented: $isShowingQueue) {
             PlaybackQueueView(player: player)
         }

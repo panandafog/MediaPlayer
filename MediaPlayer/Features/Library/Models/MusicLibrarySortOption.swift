@@ -67,18 +67,10 @@ nonisolated enum MusicLibrarySortOption: String, CaseIterable, Identifiable, Sen
         _ rhsSecondary: String?,
         _ rhsTertiary: String?
     ) -> Bool {
-        let lhs = [lhsPrimary, lhsSecondary, lhsTertiary]
-        let rhs = [rhsPrimary, rhsSecondary, rhsTertiary]
-
-        for (lhsValue, rhsValue) in zip(lhs, rhs) {
-            let result = (lhsValue ?? "").localizedStandardCompare(rhsValue ?? "")
-            guard result != .orderedSame else {
-                continue
-            }
-
-            return result == .orderedAscending
-        }
-
-        return false
+        let primary = (lhsPrimary ?? "").localizedStandardCompare(rhsPrimary ?? "")
+        guard primary == .orderedSame else { return primary == .orderedAscending }
+        let secondary = (lhsSecondary ?? "").localizedStandardCompare(rhsSecondary ?? "")
+        guard secondary == .orderedSame else { return secondary == .orderedAscending }
+        return (lhsTertiary ?? "").localizedStandardCompare(rhsTertiary ?? "") == .orderedAscending
     }
 }

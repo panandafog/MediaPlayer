@@ -24,7 +24,7 @@ nonisolated struct LibraryArtist: Identifiable, Sendable {
 }
 
 nonisolated struct LibraryAlbum: Identifiable, Sendable {
-    nonisolated struct ID: Hashable, Sendable {
+    nonisolated struct ID: Hashable, Codable, Sendable {
         let artistName: String
         let title: String
     }
@@ -40,22 +40,49 @@ nonisolated struct LibraryAlbum: Identifiable, Sendable {
 }
 
 nonisolated enum MusicLibraryGrouping {
+    // A changed credit can regroup every song sharing its album title.
+    // Rebuild those albums and the artists touching them, retaining all others.
     static func groups(
-        from songs: [Song],
-        usesSmartArtistGrouping: Bool = false,
-        artistSeparatorCharacters: String =
-            SmartArtistGroupingSettings.defaultSeparatorCharacters
+        records: [LibraryRecord], affectedTitles: Set<String>, previous: MusicLibraryContent?
     ) -> (artists: [LibraryArtist], albums: [LibraryAlbum]) {
-        let albums = albums(from: songs)
-        return (
-            artists(
-                from: songs,
-                albums: albums,
-                usesSmartArtistGrouping: usesSmartArtistGrouping,
-                artistSeparatorCharacters: artistSeparatorCharacters
-            ),
-            albums
-        )
+        let touched = records.filter { affectedTitles.contains($0.albumTitle) }
+        var albums = previous?.albums.filter { !affectedTitles.contains($0.title) } ?? []
+        albums += makeAlbums(from: touched.map(\.song))
+        albums.sort(by: isAlbumBefore)
+
+        var affectedArtists = Set(touched.flatMap(\.artistNames))
+        if let previous {
+            for record in previous.records.values where affectedTitles.contains(record.albumTitle) {
+                affectedArtists.formUnion(record.artistNames)
+            }
+        }
+        var songsByArtist: [String: [Song]] = [:]
+        var namesBySong: [MusicItemID: [String]] = [:]
+        for record in records {
+            for name in record.artistNames where affectedArtists.contains(name) {
+                songsByArtist[name, default: []].append(record.song)
+                namesBySong[record.song.id, default: []].append(name)
+            }
+        }
+        var albumsByArtist: [String: [LibraryAlbum]] = [:]
+        for album in albums {
+            var credited: Set<String> = []
+            for song in album.songs {
+                for name in namesBySong[song.id] ?? [] where credited.insert(name).inserted {
+                    albumsByArtist[name, default: []].append(album)
+                }
+            }
+        }
+        var artists = previous?.artists.filter { !affectedArtists.contains($0.name) } ?? []
+        for (name, songs) in songsByArtist {
+            let metadata = LibraryGroupMetadata(songs: songs)
+            artists.append(LibraryArtist(
+                name: name, songs: songs, albums: albumsByArtist[name] ?? [],
+                primaryGenreName: metadata.primaryGenreName, totalDuration: metadata.totalDuration
+            ))
+        }
+        artists.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (artists, albums)
     }
 
     static func artistNames(
@@ -83,7 +110,7 @@ nonisolated enum MusicLibraryGrouping {
         return parsedNames
     }
 
-    private static func albums(from songs: [Song]) -> [LibraryAlbum] {
+    private static func makeAlbums(from songs: [Song]) -> [LibraryAlbum] {
         let artistNamesByAlbumTitle = Dictionary(
             grouping: songs,
             by: { displayAlbumTitle($0.albumTitle) }
@@ -118,43 +145,6 @@ nonisolated enum MusicLibraryGrouping {
                 totalDuration: metadata.totalDuration
             )
         }
-        .sorted(by: isAlbumBefore)
-    }
-
-    private static func artists(
-        from songs: [Song],
-        albums: [LibraryAlbum],
-        usesSmartArtistGrouping: Bool,
-        artistSeparatorCharacters: String
-    ) -> [LibraryArtist] {
-        var songsByArtist: [String: [Song]] = [:]
-        for song in songs {
-            for artistName in artistNames(
-                for: song,
-                usesSmartArtistGrouping: usesSmartArtistGrouping,
-                artistSeparatorCharacters: artistSeparatorCharacters
-            ) {
-                songsByArtist[artistName, default: []].append(song)
-            }
-        }
-
-        return songsByArtist
-        .map { name, songs in
-            let songIDs = Set(songs.map(\.id))
-            let metadata = LibraryGroupMetadata(songs: songs)
-            return LibraryArtist(
-                name: name,
-                songs: songs.sorted(by: MusicLibrarySortOption.title.areInIncreasingOrder),
-                albums: albums.filter { album in
-                    album.songs.contains { songIDs.contains($0.id) }
-                },
-                primaryGenreName: metadata.primaryGenreName,
-                totalDuration: metadata.totalDuration
-            )
-        }
-        .sorted { lhs, rhs in
-            lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-        }
     }
 
     private static func isAlbumBefore(_ lhs: LibraryAlbum, _ rhs: LibraryAlbum) -> Bool {
@@ -186,7 +176,7 @@ nonisolated enum MusicLibraryGrouping {
         artistName.isEmpty ? "Unknown Artist" : artistName
     }
 
-    private static func displayAlbumTitle(_ albumTitle: String?) -> String {
+    static func displayAlbumTitle(_ albumTitle: String?) -> String {
         guard let albumTitle, !albumTitle.isEmpty else {
             return "Unknown Album"
         }
@@ -218,7 +208,8 @@ nonisolated enum MusicLibraryGrouping {
 
 nonisolated enum AlbumArtistNameResolver {
     static func canonicalName(for artistName: String, among albumArtistNames: Set<String>) -> String {
-        albumArtistNames
+        guard albumArtistNames.count > 1 || !albumArtistNames.contains(artistName) else { return artistName }
+        return albumArtistNames
             .filter { isCollaborationVariant(artistName, of: $0) }
             .min { lhs, rhs in
                 lhs.count == rhs.count
@@ -331,7 +322,7 @@ nonisolated enum CombinedArtistNameParser {
         return names.isEmpty ? [artistName] : names
     }
 
-    private static let wordSeparatorPattern =
-        #"\s+(?:feat(?:uring)?|ft|with)\.?\s+"#
+    static let wordSeparatorPattern =
+        #"\s+(?:(?:feat(?:uring)?|ft|with)\.?|x)\s+"#
     private static let normalizedDelimiter: Character = "\u{001F}"
 }

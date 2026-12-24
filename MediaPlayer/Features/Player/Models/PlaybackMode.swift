@@ -1,54 +1,42 @@
-//
-//  PlaybackMode.swift
-//  MediaPlayer
-//
-
 import MusicKit
 
-enum PlaybackMode: String, CaseIterable, Identifiable, Sendable {
-    case normal
-    case shuffle
-    case repeatQueue
-    case repeatOne
+struct PlaybackMode: Codable, Equatable {
+    enum Repeat: String, Codable, CaseIterable {
+        case off, queue, one
 
-    var id: Self {
-        self
+        var title: String {
+            switch self {
+            case .off: "Repeat Off"
+            case .queue: "Repeat Queue"
+            case .one: "Repeat One"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .off: "arrow.right"
+            case .queue: "repeat"
+            case .one: "repeat.1"
+            }
+        }
     }
 
+    var shuffle = false
+    var repeatMode: Repeat = .off
+
     var title: String {
-        switch self {
-        case .normal:
-            "Normal"
-        case .shuffle:
-            "Shuffle"
-        case .repeatQueue:
-            "Repeat Queue"
-        case .repeatOne:
-            "Repeat One"
-        }
+        shuffle ? "Shuffle, \(repeatMode.title)" : repeatMode.title
     }
 
     var systemImage: String {
-        switch self {
-        case .normal:
-            "arrow.right"
-        case .shuffle:
-            "shuffle"
-        case .repeatQueue:
-            "repeat"
-        case .repeatOne:
-            "repeat.1"
-        }
+        shuffle && repeatMode == .off ? "shuffle" : repeatMode.systemImage
     }
 
     var nativeRepeatMode: MusicPlayer.RepeatMode {
-        switch self {
-        case .repeatQueue:
-            .all
-        case .repeatOne:
-            .one
-        case .normal, .shuffle:
-            .none
+        switch repeatMode {
+        case .off: .none
+        case .queue: .all
+        case .one: .one
         }
     }
 }

@@ -18,6 +18,7 @@ enum PlayerSettingsKey {
     static let usesSmartArtistGrouping = "settings.usesSmartArtistGrouping"
     static let resumesPlaybackOnLaunch = "settings.resumesPlaybackOnLaunch"
     static let usesArtworkAccentColor = "settings.usesArtworkAccentColor"
+    static let showsMenuBarPlayer = "settings.showsMenuBarPlayer"
     static let usesArtworkDockIcon = "settings.usesArtworkDockIcon"
 }
 

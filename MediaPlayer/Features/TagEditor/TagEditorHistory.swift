@@ -12,7 +12,7 @@ nonisolated struct TagHistoryFile: Codable, Identifiable, Sendable {
     let after: TagFileSnapshot
     let changes: [TagPropertyChange]
     let changesArtwork: Bool
-    var id: String { url.path }
+    var id: String { url.standardizedFileURL.path }
 }
 
 nonisolated struct TagHistoryOperation: Codable, Identifiable, Sendable {
@@ -27,29 +27,52 @@ nonisolated struct TagHistoryOperation: Codable, Identifiable, Sendable {
 
 actor TagEditorHistory {
     private let directory: URL
+    private let diskSpace: TagDiskSpace.Probe
+    private let copyFile: @Sendable (URL, URL) throws -> Void
 
-    init(directory: URL? = nil) {
+    init(directory: URL? = nil, diskSpace: @escaping TagDiskSpace.Probe = TagDiskSpace.Volume.read,
+         copyFile: @escaping @Sendable (URL, URL) throws -> Void = {
+        try FileManager.default.copyItem(at: $0, to: $1)
+    }) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Trackfold/TagEditorHistory", isDirectory: true)
+        self.copyFile = copyFile
+        self.diskSpace = diskSpace
     }
 
     func operations() throws -> [TagHistoryOperation] {
+        try load().operations
+    }
+
+    func load() throws -> (operations: [TagHistoryOperation], unreadable: [URL]) {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            .filter { UUID(uuidString: $0.lastPathComponent) != nil }
-            .compactMap { folder -> TagHistoryOperation? in
-                let manifest = folder.appendingPathComponent("operation.json")
-                guard FileManager.default.fileExists(atPath: manifest.path) else { return nil }
-                return try JSONDecoder().decode(TagHistoryOperation.self, from: Data(contentsOf: manifest))
+        let folders = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        var operations: [TagHistoryOperation] = []
+        var unreadable: [URL] = []
+        for folder in folders {
+            guard let id = UUID(uuidString: folder.lastPathComponent) else { continue }
+            do {
+                let data = try Data(contentsOf: folder.appendingPathComponent("operation.json"))
+                let operation = try JSONDecoder().decode(TagHistoryOperation.self, from: data)
+                guard operation.id == id else { throw CocoaError(.fileReadCorruptFile) }
+                if operation.status != .undone { operations.append(operation) }
+            } catch {
+                // A missing or damaged journal may still have the only copies of the originals.
+                unreadable.append(folder)
             }
-            .filter { $0.status != .undone }
-            .sorted { $0.date > $1.date }
+        }
+        return (operations.sorted { $0.date > $1.date }, unreadable.sorted { $0.path < $1.path })
     }
 
     func apply(_ edits: [TagFileEdit], folder: URL, progress: @Sendable (String) async -> Void) async throws {
         try TagFileIO.validate(edits)
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
+        guard edits.allSatisfy({ TagEditorAnalysis.contains($0.original.url, in: folder) }) else {
+            throw TagEditorError.message("A selected file is outside the current folder.")
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try TagDiskSpace.checkStaging(edits, history: directory, probe: diskSpace)
         let id = UUID()
         let operationFolder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: operationFolder, withIntermediateDirectories: true)
@@ -72,24 +95,35 @@ actor TagEditorHistory {
                 let editedName = "\(index)-edited.\(edit.original.url.pathExtension)"
                 let backup = operationFolder.appendingPathComponent(backupName)
                 let working = operationFolder.appendingPathComponent(editedName)
+                guard let beforeHash = edit.original.contentHash else {
+                    throw TagEditorError.message("Refresh the folder before editing.")
+                }
                 // Coordinated reading protects the snapshot/backup boundary.
                 try coordinatedRead(edit.original.url) { url in
-                    let current = try TagFileIO.read(url)
-                    guard current.properties == edit.original.properties,
-                          current.size == edit.original.size, current.modified == edit.original.modified,
-                          current.artworkCount == edit.original.artworkCount else {
+                    let current = try TagFileIO.currentAttributes(url)
+                    guard current.size == edit.original.size, current.modified == edit.original.modified else {
                         throw TagEditorError.message("\(url.lastPathComponent) changed since it was loaded. Refresh before editing.")
                     }
-                    try FileManager.default.copyItem(at: url, to: backup)
+                    try copyFile(url, backup)
                 }
-                try FileManager.default.copyItem(at: backup, to: working)
-                try TagFileIO.write(edit, to: working)
-                let after = try TagFileIO.read(working)
+                guard try TagFileIO.digest(backup) == beforeHash else {
+                    throw TagEditorError.message("\(edit.original.url.lastPathComponent) changed since it was loaded or its backup is incomplete. Refresh before editing.")
+                }
+                var before = edit.original
+                if edit.artwork != nil && before.artworkCount > 0 && before.artworkThumbnail == nil {
+                    before.artworkThumbnail = TagFileIO.coverThumbnail(backup)
+                }
+                try copyFile(backup, working)
+                guard try TagFileIO.digest(working) == beforeHash else {
+                    throw TagEditorError.message("The working copy of \(edit.original.url.lastPathComponent) could not be verified.")
+                }
+                let after = try TagFileIO.write(edit, to: working)
+                guard let afterHash = after.contentHash else { throw CocoaError(.fileReadCorruptFile) }
                 let bookmark = try edit.original.url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
                 prepared.append(TagHistoryFile(
                     url: edit.original.url, bookmark: bookmark, backupName: backupName, editedName: editedName,
-                    beforeHash: try TagFileIO.digest(backup), afterHash: try TagFileIO.digest(working),
-                    before: edit.original, after: after, changes: edit.changes, changesArtwork: edit.artwork != nil
+                    beforeHash: beforeHash, afterHash: afterHash,
+                    before: before, after: after, changes: edit.changes, changesArtwork: edit.artwork != nil
                 ))
             }
             let folderBookmark = try folder.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -97,18 +131,25 @@ actor TagEditorHistory {
             try persist(operation)
             journal = operation
             // Preflight the entire set before replacing the first source file.
+            var space = TagDiskSpace(probe: diskSpace)
+            try space.reserve(at: directory, retained: TagFileIO.currentAttributes(operationFolder.appendingPathComponent("operation.json")).size)
             for file in prepared {
                 try withAccess(file) { url in
+                    try space.replacement(at: url, from: file.before.size, to: file.after.size)
                     guard try TagFileIO.digest(url) == file.beforeHash else {
                         throw TagEditorError.message("\(url.lastPathComponent) changed before saving. No further files were changed.")
                     }
                 }
             }
+            try space.check()
             for (index, file) in prepared.enumerated() {
                 await progress("Applying \(index + 1) of \(prepared.count)…")
+                try Task.checkCancellation()
                 try withAccess(file) { url in
-                    attemptedFileIDs.insert(file.id)
-                    try replace(url, from: operationFolder.appendingPathComponent(file.editedName), expectedHash: file.beforeHash)
+                    try replace(url, from: operationFolder.appendingPathComponent(file.editedName),
+                                expectedHash: file.beforeHash, replacementHash: file.afterHash) {
+                        attemptedFileIDs.insert(file.id)
+                    }
                     guard try TagFileIO.digest(url) == file.afterHash else { throw TagEditorError.message("The saved file could not be verified.") }
                 }
             }
@@ -116,8 +157,12 @@ actor TagEditorHistory {
             try persist(operation)
             for file in prepared { try? FileManager.default.removeItem(at: operationFolder.appendingPathComponent(file.editedName)) }
         } catch {
-            let originalError = error
+            let reason = Self.failureReason(error)
             if let journal {
+                // Release staging space before rollback. Recovery only needs the original backups.
+                for file in journal.files {
+                    try? FileManager.default.removeItem(at: operationFolder.appendingPathComponent(file.editedName))
+                }
                 // An untouched file may have changed externally during preflight.
                 // Never roll that change back or report it as one of our writes.
                 var operation = TagHistoryOperation(
@@ -127,18 +172,26 @@ actor TagEditorHistory {
                 )
                 let failures = restore(operation)
                 operation.status = failures.isEmpty ? .undone : .recovery
-                try persist(operation)
+                // If the disk is still full, the original .applying journal remains recoverable.
+                try? persist(operation)
                 if !failures.isEmpty {
-                    throw TagEditorError.message("The operation stopped. Backups are saved in History; use Restore to finish recovery. Files requiring attention: \(failures.joined(separator: ", ")). \(originalError.localizedDescription)")
+                    throw TagEditorError.message("The operation stopped. Backups are saved in History; use Restore to finish recovery. Files requiring attention: \(failures.joined(separator: ", ")). \(reason)")
                 }
                 try? FileManager.default.removeItem(at: operationFolder)
                 let outcome = attemptedFileIDs.isEmpty ? "No source files were changed." : "The original files were restored."
-                throw TagEditorError.message("The operation stopped. \(outcome) \(originalError.localizedDescription)")
+                throw TagEditorError.message("The operation stopped. \(outcome) \(reason)")
             }
             // This directory contains only private copies; no source write began.
             try? FileManager.default.removeItem(at: operationFolder)
-            throw originalError
+            throw TagEditorError.message(reason)
         }
+    }
+
+    private static func failureReason(_ error: Error) -> String {
+        if (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as? POSIXError)?.code == .ENOSPC {
+            return "Not enough disk space. Free up space and try again."
+        }
+        return error.localizedDescription
     }
 
     func undo(_ requested: TagHistoryOperation, progress: @Sendable (String) async -> Void) async throws {
@@ -152,15 +205,21 @@ actor TagEditorHistory {
         defer { if accessed { accessURL?.stopAccessingSecurityScopedResource() } }
         let folder = directory.appendingPathComponent(operation.id.uuidString)
         // Refuse the whole undo when a later edit would otherwise be overwritten.
+        var space = TagDiskSpace(probe: diskSpace)
+        try space.reserve(at: directory, retained: TagFileIO.currentAttributes(folder.appendingPathComponent("operation.json")).size)
         for file in operation.files {
             try withAccess(file) { url in
                 let hash = try TagFileIO.digest(url)
+                if hash != file.beforeHash {
+                    try space.replacement(at: url, from: file.after.size, to: file.before.size)
+                }
                 guard hash == file.afterHash || hash == file.beforeHash,
                       try TagFileIO.digest(folder.appendingPathComponent(file.backupName)) == file.beforeHash else {
                     throw TagEditorError.message("\(file.url.lastPathComponent) has changed since this operation, or its backup is unavailable. Undo was not started.")
                 }
             }
         }
+        try space.check()
         operation.status = .undoing
         try persist(operation)
         await progress("Restoring original files…")
@@ -180,13 +239,12 @@ actor TagEditorHistory {
         for file in operation.files.reversed() {
             do {
                 try withAccess(file) { url in
-                    let hash = try TagFileIO.digest(url)
+                    let hash = try TagFileIO.digest(url, checkingCancellation: false)
                     if hash == file.beforeHash { return }
                     guard hash == file.afterHash else { throw TagEditorError.message("File changed externally.") }
                     let backup = folder.appendingPathComponent(file.backupName)
-                    guard try TagFileIO.digest(backup) == file.beforeHash else { throw TagEditorError.message("Backup changed.") }
-                    try replace(url, from: backup, expectedHash: file.afterHash)
-                    guard try TagFileIO.digest(url) == file.beforeHash else { throw TagEditorError.message("Restored file could not be verified.") }
+                    try replace(url, from: backup, expectedHash: file.afterHash, replacementHash: file.beforeHash)
+                    guard try TagFileIO.digest(url, checkingCancellation: false) == file.beforeHash else { throw TagEditorError.message("Restored file could not be verified.") }
                 }
             } catch { failures.append(file.url.lastPathComponent) }
         }
@@ -220,18 +278,24 @@ actor TagEditorHistory {
         if let actionError { throw actionError }
     }
 
-    private func replace(_ url: URL, from copy: URL, expectedHash: String) throws {
+    private func replace(_ url: URL, from copy: URL, expectedHash: String, replacementHash: String,
+                         willReplace: () -> Void = {}) throws {
         var coordinationError: NSError?
         var actionError: Error?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { coordinated in
             do {
-                guard try TagFileIO.digest(coordinated) == expectedHash else {
-                    throw TagEditorError.message("\(url.lastPathComponent) changed during the operation.")
-                }
                 let temporary = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: coordinated, create: true)
                 defer { try? FileManager.default.removeItem(at: temporary) }
                 let replacement = temporary.appendingPathComponent(coordinated.lastPathComponent)
-                try FileManager.default.copyItem(at: copy, to: replacement)
+                try copyFile(copy, replacement)
+                // Verify the exact bytes that will be installed, including during recovery.
+                guard try TagFileIO.digest(replacement, checkingCancellation: false) == replacementHash else {
+                    throw TagEditorError.message("The replacement for \(url.lastPathComponent) could not be verified.")
+                }
+                guard try TagFileIO.digest(coordinated, checkingCancellation: false) == expectedHash else {
+                    throw TagEditorError.message("\(url.lastPathComponent) changed during the operation.")
+                }
+                willReplace()
                 _ = try FileManager.default.replaceItemAt(coordinated, withItemAt: replacement)
             } catch { actionError = error }
         }

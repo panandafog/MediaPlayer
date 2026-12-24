@@ -58,6 +58,9 @@
 		};
 		0B5EC9AC2FCC2F5500A62A4B /* MediaPlayerTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFolders = (
+				Fixtures,
+			);
 			path = MediaPlayerTests;
 			sourceTree = "<group>";
 		};

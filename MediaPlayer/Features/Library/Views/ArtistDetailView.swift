@@ -13,8 +13,7 @@ struct ArtistDetailView: View {
     @EnvironmentObject private var tagEditor: TagEditorModel
 #endif
     let artist: LibraryArtist
-    let currentSongState: CurrentSongState
-    let onPlay: (Song, [Song]) -> Void
+    let player: MusicPlayerViewModel
 
     @State private var section: ArtistLibrarySection = .songs
 
@@ -24,15 +23,17 @@ struct ArtistDetailView: View {
             case .songs:
                 SongListView(
                     songs: artist.songs,
-                    queue: artist.songs,
                     context: .artist(artist.name),
-                    currentSongState: currentSongState,
-                    onPlay: onPlay
+                    player: player
                 )
             case .albums:
                 List(artist.albums) { album in
                     NavigationLink(value: LibraryNavigationDestination.album(album.id)) {
                         AlbumRow(album: album)
+                    }
+                    .contextMenu {
+                        PinAlbumButton(album: album)
+                        QueueActions(player: player, songs: album.songs)
                     }
                 }
                 .listStyle(.plain)
@@ -41,6 +42,13 @@ struct ArtistDetailView: View {
         }
         .navigationTitle(artist.name)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu("Artist Options", systemImage: "ellipsis.circle") {
+                    PinArtistButton(artist: artist)
+                    QueueActions(player: player, songs: artist.songs)
+                }
+                .disabled(artist.songs.isEmpty)
+            }
 #if os(macOS)
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit Artist", systemImage: "pencil") {

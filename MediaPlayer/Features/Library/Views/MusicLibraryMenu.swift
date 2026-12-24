@@ -10,10 +10,19 @@ struct MusicLibraryMenu: View {
     @Binding var section: MusicLibrarySection
     @Binding var sortOption: MusicLibrarySortOption
     let isRefreshing: Bool
+    @ObservedObject var player: MusicPlayerViewModel
+    let onQuickSearch: () -> Void
+    let onRevealSong: () -> Void
     let onRefresh: () -> Void
 
     var body: some View {
         Menu {
+            Button("Quick Search", systemImage: "magnifyingglass", action: onQuickSearch)
+#if os(iOS)
+                .keyboardShortcut("k", modifiers: .command)
+#endif
+            Button("Show Current Song", systemImage: "music.note.list", action: onRevealSong)
+                .disabled(player.currentSong == nil)
             Section("Browse") {
                 Picker("Browse Library", selection: $section) {
                     ForEach(MusicLibrarySection.allCases) { section in
@@ -23,7 +32,7 @@ struct MusicLibraryMenu: View {
                 }
             }
 
-            if section == .songs {
+            if section == .songs || section == .favorites {
                 Section("Sort Songs") {
                     Picker("Sort Songs", selection: $sortOption) {
                         ForEach(MusicLibrarySortOption.allCases) { option in

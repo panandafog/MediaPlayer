@@ -14,9 +14,33 @@ struct MediaPlayerApp: App {
     @StateObject private var library = MusicLibraryViewModel()
     @StateObject private var artworkAccentTheme = ArtworkAccentTheme()
 #if os(macOS)
+    // A status item's own AppKit preferences can change as the menu is
+    // rendered. Keep the scene independent of global defaults notifications.
+    @State private var showsMenuBarPlayer = UserDefaults.standard.object(
+        forKey: PlayerSettingsKey.showsMenuBarPlayer
+    ) as? Bool ?? true
+
+    private var menuBarVisibility: Binding<Bool> {
+        Binding(get: { showsMenuBarPlayer }, set: { visible in
+            guard visible != showsMenuBarPlayer else { return }
+            showsMenuBarPlayer = visible
+            UserDefaults.standard.set(visible, forKey: PlayerSettingsKey.showsMenuBarPlayer)
+        })
+    }
+
     @StateObject private var mainWindowNavigation = MainWindowNavigation()
     @StateObject private var artworkDockIcon = ArtworkDockIconController()
     @StateObject private var tagEditor = TagEditorModel()
+
+#if DEBUG
+    init() {
+        switch ProcessInfo.processInfo.environment["TRACKFOLD_UI_TEST_APPEARANCE"] {
+        case "Light": NSApplication.shared.appearance = NSAppearance(named: .aqua)
+        case "Dark": NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        default: break
+        }
+    }
+#endif
 #endif
 
     var body: some Scene {
@@ -37,7 +61,32 @@ struct MediaPlayerApp: App {
             .modifier(ArtworkDockIconObserver(player: player, controller: artworkDockIcon))
         }
         .windowResizability(.contentMinSize)
-        .commands { TagEditorCommands(model: tagEditor) }
+        .commands {
+            TagEditorCommands(model: tagEditor)
+            PlaybackCommands(player: player, navigation: mainWindowNavigation)
+        }
+
+        Window("Mini Player", id: MacMiniPlayer.windowID) {
+            MacMiniPlayer(player: player, library: library, navigation: mainWindowNavigation)
+        }
+        .windowLevel(.floating)
+        .windowResizability(.contentSize)
+        .windowToolbarStyle(.unifiedCompact)
+        .defaultLaunchBehavior(.suppressed)
+
+        Window("Quick Search", id: QuickSearchView.windowID) {
+            QuickSearchView(library: library, player: player)
+                .environmentObject(artworkAccentTheme)
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+
+        MenuBarExtra("Trackfold", systemImage: "waveform", isInserted: menuBarVisibility) {
+            MacMiniPlayer(player: player, library: library, navigation: mainWindowNavigation, inMenuBar: true)
+        }
+        .menuBarExtraStyle(.window)
 
         Window("Player", id: PlayerWindow.id) {
             AppAccentRoot(
@@ -72,7 +121,7 @@ struct MediaPlayerApp: App {
 
         Settings {
             AppAccentRoot(player: player, theme: artworkAccentTheme) {
-                PlayerSettingsView()
+                PlayerSettingsView(showsMenuBarPlayer: menuBarVisibility)
             }
             .modifier(ArtworkDockIconObserver(player: player, controller: artworkDockIcon))
         }

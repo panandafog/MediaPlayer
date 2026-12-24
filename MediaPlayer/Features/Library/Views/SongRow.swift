@@ -7,34 +7,27 @@
 import MusicKit
 import SwiftUI
 
-struct SongRow: View, Equatable {
+struct SongRow: View {
     let song: Song
+    let favorite: Bool
     let layout: SongListLayout
     let context: SongListContext
+    let source: PlaylistPosition?
     let currentSongState: CurrentSongState
+    let selected: Bool?
     let onPlay: () -> Void
-
-    static func == (lhs: SongRow, rhs: SongRow) -> Bool {
-        lhs.song.id == rhs.song.id
-            && lhs.song.title == rhs.song.title
-            && lhs.song.artistName == rhs.song.artistName
-            && lhs.song.albumTitle == rhs.song.albumTitle
-            && lhs.song.duration == rhs.song.duration
-            && lhs.song.artwork == rhs.song.artwork
-            && lhs.song.releaseDate == rhs.song.releaseDate
-            && lhs.song.genreNames == rhs.song.genreNames
-            && lhs.song.playCount == rhs.song.playCount
-            && lhs.song.libraryAddedDate == rhs.song.libraryAddedDate
-            && lhs.song.lastPlayedDate == rhs.song.lastPlayedDate
-            && lhs.layout == rhs.layout
-            && lhs.context == rhs.context
-            && lhs.currentSongState === rhs.currentSongState
-    }
 
     var body: some View {
         Button(action: onPlay) {
             HStack(spacing: LibraryRowMetrics.spacing) {
-                SongArtwork(artwork: song.artwork, size: LibraryRowMetrics.artworkSize)
+                if let selected {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.title2)
+                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                        .frame(width: LibraryRowMetrics.artworkSize, height: LibraryRowMetrics.artworkSize)
+                } else {
+                    SongArtwork(artwork: song.artwork, size: LibraryRowMetrics.artworkSize)
+                }
 
                 primaryMetadata
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,6 +51,7 @@ struct SongRow: View, Equatable {
 
                 CurrentSongIndicator(
                     songID: song.id,
+                    source: source,
                     currentSongState: currentSongState
                 )
 
@@ -71,12 +65,19 @@ struct SongRow: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected == true ? .isSelected : [])
     }
 
     private var primaryMetadata: some View {
         VStack(alignment: .leading, spacing: LibraryRowMetrics.metadataSpacing) {
-            Text(song.title)
-                .lineLimit(layout.density == .compact ? 2 : 1)
+            HStack(spacing: 4) {
+                if favorite {
+                    Image(systemName: "star.fill").font(.caption).foregroundStyle(.tint)
+                        .accessibilityLabel("Favorite")
+                }
+                Text(song.title)
+                    .lineLimit(layout.density == .compact ? 2 : 1)
+            }
 
             if layout.density == .compact {
                 let parts = [
@@ -121,6 +122,7 @@ struct SongRow: View, Equatable {
 
 private struct CurrentSongIndicator: View {
     let songID: MusicItemID
+    let source: PlaylistPosition?
     @ObservedObject var currentSongState: CurrentSongState
 
     var body: some View {
@@ -133,6 +135,6 @@ private struct CurrentSongIndicator: View {
     }
 
     private var isCurrent: Bool {
-        currentSongState.songID == songID
+        currentSongState.isCurrent(songID, at: source)
     }
 }

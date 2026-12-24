@@ -31,6 +31,11 @@ struct PlayerSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var isIOSSeparatorFieldFocused: Bool
 #elseif os(macOS)
+    @Binding var showsMenuBarPlayer: Bool
+
+    init(showsMenuBarPlayer: Binding<Bool> = .constant(true)) {
+        _showsMenuBarPlayer = showsMenuBarPlayer
+    }
     @AppStorage(PlayerSettingsKey.usesArtworkDockIcon)
     private var usesArtworkDockIcon = true
 #endif
@@ -84,6 +89,7 @@ struct PlayerSettingsView: View {
                     .foregroundStyle(.secondary)
 
 #if os(macOS)
+                Toggle("Show Player in Menu Bar", isOn: $showsMenuBarPlayer)
                 Toggle(
                     "Match Dock Icon to Artwork",
                     isOn: $usesArtworkDockIcon

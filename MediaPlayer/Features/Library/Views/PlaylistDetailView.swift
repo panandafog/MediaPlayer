@@ -9,19 +9,16 @@ import SwiftUI
 
 struct PlaylistDetailView: View {
     let playlist: Playlist
-    let currentSongState: CurrentSongState
-    let onPlay: (Song, [Song]) -> Void
+    let player: MusicPlayerViewModel
 
     @StateObject private var viewModel: PlaylistDetailViewModel
 
     init(
         playlist: Playlist,
-        currentSongState: CurrentSongState,
-        onPlay: @escaping (Song, [Song]) -> Void
+        player: MusicPlayerViewModel
     ) {
         self.playlist = playlist
-        self.currentSongState = currentSongState
-        self.onPlay = onPlay
+        self.player = player
         _viewModel = StateObject(
             wrappedValue: PlaylistDetailViewModel(playlist: playlist)
         )
@@ -30,6 +27,14 @@ struct PlaylistDetailView: View {
     var body: some View {
         content
             .navigationTitle(playlist.name)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("Queue", systemImage: "text.badge.plus") {
+                        QueueActions(player: player, songs: viewModel.songs, playlistID: playlist.id.rawValue)
+                    }
+                    .disabled(viewModel.songs.isEmpty)
+                }
+            }
             .task {
                 await viewModel.load()
             }
@@ -61,11 +66,10 @@ struct PlaylistDetailView: View {
         } else {
             SongListView(
                 songs: viewModel.songs,
-                queue: viewModel.songs,
                 context: .playlist,
-                currentSongState: currentSongState,
-                isLoading: viewModel.isLoading,
-                onPlay: onPlay
+                playlistID: playlist.id.rawValue,
+                player: player,
+                isLoading: viewModel.isLoading
             )
         }
     }

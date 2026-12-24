@@ -11,6 +11,14 @@ struct PlaybackQueueView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var player: MusicPlayerViewModel
 
+    private var endMessage: String {
+        switch player.playbackMode.repeatMode {
+        case .off: "The queue ends after the current track."
+        case .queue: "The queue will start again."
+        case .one: "The current track will repeat."
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -24,19 +32,32 @@ struct PlaybackQueueView: View {
                         }
 
                         Section("Up Next") {
-                            if player.upNextSongs.isEmpty {
-                                Text("The queue ends after the current track.")
+                            if player.upcoming.isEmpty {
+                                Text(endMessage)
                                     .foregroundStyle(.secondary)
                             } else {
-                                ForEach(player.upNextSongs) { song in
+                                let upcoming = player.upcoming
+                                ForEach(upcoming) { entry in
                                     Button {
                                         Task {
-                                            await player.playFromCurrentQueue(song)
+                                            await player.playFromCurrentQueue(id: entry.id)
                                         }
                                     } label: {
-                                        PlaybackQueueRow(song: song)
+                                        PlaybackQueueRow(song: entry.track)
                                     }
                                     .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button("Remove from Queue", systemImage: "trash", role: .destructive) {
+                                            player.removeUpcoming(ids: [entry.id])
+                                        }
+                                    }
+                                }
+                                .onMove { offsets, destination in
+                                    player.moveUpcoming(from: offsets, to: destination, firstID: upcoming.first?.id)
+                                }
+                                .onDelete { offsets in
+                                    let ids = offsets.map { upcoming[upcoming.startIndex + $0].id }
+                                    player.removeUpcoming(ids: Set(ids))
                                 }
                             }
                         }
@@ -52,6 +73,11 @@ struct PlaybackQueueView: View {
             }
             .navigationTitle("Playing Next")
             .toolbar {
+#if os(iOS)
+                ToolbarItem(placement: .cancellationAction) {
+                    EditButton().disabled(player.upcoming.isEmpty)
+                }
+#endif
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", action: dismiss.callAsFunction)
                 }

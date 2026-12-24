@@ -1,0 +1,1744 @@
+{
+  "schemaVersion": 1,
+  "description": "Synthetic audio files for Trackfold regression tests, with independently specified tags and issue groups.",
+  "files": [
+    {
+      "path": "Signal Garden/01-first-light.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "First Light"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble"
+        ],
+        "ALBUM": [
+          "Signal Garden"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "1/3"
+        ],
+        "COMPOSER": [
+          "Test Composer"
+        ],
+        "GENRE": [
+          "Ambient"
+        ],
+        "DATE": [
+          "2024"
+        ],
+        "DISCNUMBER": [
+          "1/1"
+        ],
+        "COMMENT": [
+          "Keep this note"
+        ],
+        "TEST_MARKER": [
+          "preserve-mp3"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": [],
+      "id3Version": 3
+    },
+    {
+      "path": "Signal Garden/02-night-signal.flac",
+      "format": "flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Night Signal"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble"
+        ],
+        "ALBUM": [
+          "Signal Garden"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "2"
+        ],
+        "TEST_MARKER": [
+          "preserve-flac"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Signal Garden/03-guest-signal.m4a",
+      "format": "aac",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Guest Signal"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble feat. Guest"
+        ],
+        "ALBUM": [
+          "Signal Garden"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "3/3"
+        ],
+        "DISCNUMBER": [
+          "1/1"
+        ],
+        "COMMENT": [
+          "Keep AAC comment"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Lossless/archived-signal.m4a",
+      "format": "alac",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Archived Signal"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble"
+        ],
+        "ALBUM": [
+          "Lossless Archive"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "GENRE": [
+          "Electronic"
+        ],
+        "COMMENT": [
+          "Keep ALAC comment"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Credits/structured.flac",
+      "format": "flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Structured Credits"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble",
+          "Guest"
+        ],
+        "ALBUM": [
+          "Structured Credits"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "COMPOSER": [
+          "Zoë",
+          "李"
+        ],
+        "GENRE": [
+          "Ambient",
+          "Electronic"
+        ],
+        "TEST_MARKER": [
+          "preserve-multi"
+        ]
+      },
+      "artwork": [
+        "front.png",
+        "back.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Credits/combined.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Combined Credits"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble feat. Guest"
+        ],
+        "ALBUM": [
+          "Combined Credits"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ],
+      "id3Version": 4
+    },
+    {
+      "path": "Unicode/Ночной рейс 🌙.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Ночной рейс 🌙"
+        ],
+        "ARTIST": [
+          "Тестовый артист"
+        ],
+        "ALBUM": [
+          "Сигналы"
+        ],
+        "ALBUMARTIST": [
+          "Тестовый артист"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "COMPOSER": [
+          "Zoë & 李"
+        ],
+        "COMMENT": [
+          "Строка один\nСтрока два"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": [],
+      "id3Version": 4
+    },
+    {
+      "path": "Problems/untagged.wav",
+      "format": "wav",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {},
+      "artwork": [],
+      "issues": [
+        "missingArtwork",
+        "missingTags",
+        "missingTrackNumber"
+      ]
+    },
+    {
+      "path": "Problems/whitespace.flac",
+      "format": "flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "  Padded Signal  "
+        ],
+        "ARTIST": [
+          " Fixture Ensemble "
+        ],
+        "ALBUM": [
+          "Cleanup"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork",
+        "missingTrackNumber",
+        "whitespace"
+      ]
+    },
+    {
+      "path": "Problems/Compilation/one.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Sampler One"
+        ],
+        "ARTIST": [
+          "Alpha"
+        ],
+        "ALBUM": [
+          "Sampler"
+        ],
+        "ALBUMARTIST": [
+          "Alpha"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Problems/Compilation/two.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Sampler Two"
+        ],
+        "ARTIST": [
+          "Beta"
+        ],
+        "ALBUM": [
+          "Sampler"
+        ],
+        "ALBUMARTIST": [
+          "Beta"
+        ],
+        "TRACKNUMBER": [
+          "2"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Duplicates/exact.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Echo"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble"
+        ],
+        "ALBUM": [
+          "Duplicates"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Duplicates/exact-copy.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Echo"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble"
+        ],
+        "ALBUM": [
+          "Duplicates"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ],
+      "copyOf": "Duplicates/exact.mp3"
+    },
+    {
+      "path": "Duplicates/candidate.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "frequencyHz": 660,
+      "properties": {
+        "TITLE": [
+          "Echo"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble"
+        ],
+        "ALBUM": [
+          "Duplicates"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Duplicates/extended.mp3",
+      "format": "mp3",
+      "readable": true,
+      "durationSeconds": 5,
+      "frequencyHz": 440,
+      "properties": {
+        "TITLE": [
+          "Echo"
+        ],
+        "ARTIST": [
+          "Fixture Ensemble"
+        ],
+        "ALBUM": [
+          "Duplicates"
+        ],
+        "ALBUMARTIST": [
+          "Fixture Ensemble"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Broken/damaged.mp3",
+      "format": "broken",
+      "readable": false,
+      "durationSeconds": 1,
+      "frequencyHz": 440,
+      "properties": {},
+      "artwork": [],
+      "issues": [
+        "unreadable"
+      ]
+    },
+    {
+      "path": "Formats/Studio.aiff",
+      "format": "aiff",
+      "readable": true,
+      "durationSeconds": 1,
+      "transcodeFrom": "Problems/untagged.wav",
+      "properties": {
+        "TITLE": [
+          "Studio"
+        ],
+        "ARTIST": [
+          "Format Lab"
+        ],
+        "ALBUM": [
+          "Containers"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "COMMENT": [
+          "Remove me"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Formats/Chapter.m4b",
+      "format": "aac",
+      "readable": true,
+      "durationSeconds": 1,
+      "transcodeFrom": "Problems/untagged.wav",
+      "properties": {
+        "TITLE": [
+          "Chapter"
+        ],
+        "ARTIST": [
+          "Format Lab"
+        ],
+        "ALBUM": [
+          "Containers"
+        ],
+        "TRACKNUMBER": [
+          "2"
+        ],
+        "COMMENT": [
+          "Remove me"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Formats/Archive.mp4",
+      "format": "alac",
+      "readable": true,
+      "durationSeconds": 1,
+      "transcodeFrom": "Problems/untagged.wav",
+      "properties": {
+        "TITLE": [
+          "Archive"
+        ],
+        "ARTIST": [
+          "Format Lab"
+        ],
+        "ALBUM": [
+          "Containers"
+        ],
+        "TRACKNUMBER": [
+          "3"
+        ],
+        "COMMENT": [
+          "Remove me"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Formats/Stereo.ogg",
+      "format": "vorbis",
+      "readable": true,
+      "durationSeconds": 1,
+      "transcodeFrom": "Problems/untagged.wav",
+      "properties": {
+        "TITLE": [
+          "Stereo"
+        ],
+        "ARTIST": [
+          "Format Lab"
+        ],
+        "ALBUM": [
+          "Containers"
+        ],
+        "TRACKNUMBER": [
+          "4"
+        ],
+        "COMMENT": [
+          "Remove me"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Formats/Voice.opus",
+      "format": "opus",
+      "readable": true,
+      "durationSeconds": 1,
+      "transcodeFrom": "Problems/untagged.wav",
+      "properties": {
+        "TITLE": [
+          "Voice"
+        ],
+        "ARTIST": [
+          "Format Lab"
+        ],
+        "ALBUM": [
+          "Containers"
+        ],
+        "TRACKNUMBER": [
+          "5"
+        ],
+        "COMMENT": [
+          "Remove me"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Formats/Wave.wv",
+      "format": "wavpack",
+      "readable": true,
+      "durationSeconds": 1,
+      "transcodeFrom": "Problems/untagged.wav",
+      "properties": {
+        "TITLE": [
+          "Wave"
+        ],
+        "ARTIST": [
+          "Format Lab"
+        ],
+        "ALBUM": [
+          "Containers"
+        ],
+        "TRACKNUMBER": [
+          "6"
+        ],
+        "COMMENT": [
+          "Remove me"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Formats/True.tta",
+      "format": "tta",
+      "readable": true,
+      "durationSeconds": 1,
+      "transcodeFrom": "Problems/untagged.wav",
+      "properties": {
+        "TITLE": [
+          "True"
+        ],
+        "ARTIST": [
+          "Format Lab"
+        ],
+        "ALBUM": [
+          "Containers"
+        ],
+        "TRACKNUMBER": [
+          "7"
+        ],
+        "COMMENT": [
+          "Remove me"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Formats/Windows.wma",
+      "format": "wma",
+      "readable": true,
+      "durationSeconds": 1,
+      "transcodeFrom": "Problems/untagged.wav",
+      "properties": {
+        "TITLE": [
+          "Windows"
+        ],
+        "ARTIST": [
+          "Format Lab"
+        ],
+        "ALBUM": [
+          "Containers"
+        ],
+        "TRACKNUMBER": [
+          "8"
+        ],
+        "COMMENT": [
+          "Remove me"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Legacy/id3v1.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Café"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Legacy"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ],
+      "id3Version": 1
+    },
+    {
+      "path": "Legacy/id3v22.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Straße"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Legacy"
+        ],
+        "TRACKNUMBER": [
+          "2"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ],
+      "id3Version": 2
+    },
+    {
+      "path": "Legacy/utf16.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Студия"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Legacy"
+        ],
+        "TRACKNUMBER": [
+          "3"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ],
+      "id3Version": 3
+    },
+    {
+      "path": "Legacy/utf8.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "夏の夜"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Legacy"
+        ],
+        "TRACKNUMBER": [
+          "4"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ],
+      "id3Version": 4
+    },
+    {
+      "path": "Metadata/replaygain.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Levels"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Metadata"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "REPLAYGAIN_TRACK_GAIN": [
+          "-7.35 dB"
+        ],
+        "REPLAYGAIN_TRACK_PEAK": [
+          "0.9876"
+        ],
+        "REPLAYGAIN_ALBUM_GAIN": [
+          "-5.01 dB"
+        ],
+        "REPLAYGAIN_ALBUM_PEAK": [
+          "1.0000"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Metadata/ids.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Identifiers"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Metadata"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "MUSICBRAINZ_TRACKID": [
+          "64a93f8d-4c28-4ae3-98a3-e7580c014403"
+        ],
+        "MUSICBRAINZ_ALBUMID": [
+          "403d73f8-b6be-4b97-b040-e15a250eb18a"
+        ],
+        "ISRC": [
+          "ZZZZZ2400001"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Metadata/lyrics.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Text fields"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Metadata"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "LYRICS": [
+          "[test line 1]\n[test line 2]"
+        ],
+        "RATING": [
+          "80"
+        ],
+        "BPM": [
+          "120"
+        ],
+        "LANGUAGE": [
+          "rus"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Metadata/custom.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Vendor fields"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Metadata"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "VENDOR_A": [
+          "1234"
+        ],
+        "VENDOR_B": [
+          "Value = 2"
+        ],
+        "SORT_ORDER": [
+          "09"
+        ]
+      },
+      "artwork": [
+        "front.png",
+        "back.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Multi Disc/CD 1/1.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Movement 1"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Multi Disc"
+        ],
+        "TRACKNUMBER": [
+          "1/3"
+        ],
+        "DISCNUMBER": [
+          "1/2"
+        ],
+        "COMPOSER": [
+          "J. Example"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Multi Disc/CD 1/2.m4a",
+      "format": "aac",
+      "retagFrom": "Signal Garden/03-guest-signal.m4a",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Movement 2"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Multi Disc"
+        ],
+        "TRACKNUMBER": [
+          "2/3"
+        ],
+        "DISCNUMBER": [
+          "1/2"
+        ],
+        "COMPOSER": [
+          "J. Example"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Multi Disc/CD 1/3.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Movement 3"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Multi Disc"
+        ],
+        "TRACKNUMBER": [
+          "3/3"
+        ],
+        "DISCNUMBER": [
+          "1/2"
+        ],
+        "COMPOSER": [
+          "J. Example"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Multi Disc/CD 2/1.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Movement 4"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Multi Disc"
+        ],
+        "TRACKNUMBER": [
+          "1/3"
+        ],
+        "DISCNUMBER": [
+          "2/2"
+        ],
+        "COMPOSER": [
+          "J. Example"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Multi Disc/CD 2/2.m4a",
+      "format": "aac",
+      "retagFrom": "Signal Garden/03-guest-signal.m4a",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Movement 5"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Multi Disc"
+        ],
+        "TRACKNUMBER": [
+          "2/3"
+        ],
+        "DISCNUMBER": [
+          "2/2"
+        ],
+        "COMPOSER": [
+          "J. Example"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Multi Disc/CD 2/3.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Movement 6"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Multi Disc"
+        ],
+        "TRACKNUMBER": [
+          "3/3"
+        ],
+        "DISCNUMBER": [
+          "2/2"
+        ],
+        "COMPOSER": [
+          "J. Example"
+        ]
+      },
+      "artwork": [
+        "front.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Editions/Original.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Same Title"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Archive (Original)"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "DATE": [
+          "2000"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Editions/Remaster.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Same Title"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Archive (Remaster)"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "DATE": [
+          "2001"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Editions/Live.m4a",
+      "format": "aac",
+      "retagFrom": "Signal Garden/03-guest-signal.m4a",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Same Title"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Archive (Live)"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "DATE": [
+          "2002"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Editions/Deluxe.m4a",
+      "format": "alac",
+      "retagFrom": "Lossless/archived-signal.m4a",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Same Title"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Archive (Deluxe)"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "DATE": [
+          "2003"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Scripts/1.mp3",
+      "format": "mp3",
+      "retagFrom": "Duplicates/exact.mp3",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "صوت"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Scripts"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "COMMENT": [
+          "Line 1\n二\nТри"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Scripts/2.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "歌声 🎧"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Scripts"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "COMMENT": [
+          "Line 1\n二\nТри"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Scripts/3.m4a",
+      "format": "alac",
+      "retagFrom": "Lossless/archived-signal.m4a",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Café + Å"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Scripts"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "COMMENT": [
+          "Line 1\n二\nТри"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Scripts/4.m4a",
+      "format": "aac",
+      "retagFrom": "Signal Garden/03-guest-signal.m4a",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "שלום עולם"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Scripts"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "COMMENT": [
+          "Line 1\n二\nТри"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Sampler/1.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Sampler 1"
+        ],
+        "ARTIST": [
+          "Alpha"
+        ],
+        "ALBUM": [
+          "Sampler"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "ALBUMARTIST": [
+          "Various Artists"
+        ],
+        "GENRE": [
+          "Jazz",
+          "Funk"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Sampler/2.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Sampler 2"
+        ],
+        "ARTIST": [
+          "Beta"
+        ],
+        "ALBUM": [
+          "Sampler"
+        ],
+        "TRACKNUMBER": [
+          "2"
+        ],
+        "ALBUMARTIST": [
+          "Various Artists"
+        ],
+        "GENRE": [
+          "Jazz",
+          "Funk"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Sampler/3.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Sampler 3"
+        ],
+        "ARTIST": [
+          "Alpha feat. Beta"
+        ],
+        "ALBUM": [
+          "Sampler"
+        ],
+        "TRACKNUMBER": [
+          "3"
+        ],
+        "ALBUMARTIST": [
+          "Various Artists"
+        ],
+        "GENRE": [
+          "Jazz",
+          "Funk"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Sampler/4.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Sampler 4"
+        ],
+        "ARTIST": [
+          "Gamma & Delta"
+        ],
+        "ALBUM": [
+          "Sampler"
+        ],
+        "TRACKNUMBER": [
+          "4"
+        ],
+        "ALBUMARTIST": [
+          "Various Artists"
+        ],
+        "GENRE": [
+          "Jazz",
+          "Funk"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork"
+      ]
+    },
+    {
+      "path": "Sparse/TITLE.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Sparse"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork",
+        "missingTags"
+      ]
+    },
+    {
+      "path": "Sparse/ARTIST.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "artist absent"
+        ],
+        "ALBUM": [
+          "Sparse"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork",
+        "missingTags"
+      ]
+    },
+    {
+      "path": "Sparse/ALBUM.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "album absent"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork",
+        "missingTags"
+      ]
+    },
+    {
+      "path": "Sparse/TRACKNUMBER.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "tracknumber absent"
+        ],
+        "ARTIST": [
+          "Reference Artist"
+        ],
+        "ALBUM": [
+          "Sparse"
+        ]
+      },
+      "artwork": [],
+      "issues": [
+        "missingArtwork",
+        "missingTrackNumber"
+      ]
+    },
+    {
+      "path": "Names/1.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Credit 1"
+        ],
+        "ARTIST": [
+          "Echo",
+          "Echo Ensemble"
+        ],
+        "ALBUM": [
+          "Names"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "ALBUMARTIST": [
+          "Echo"
+        ],
+        "COMPOSER": [
+          "李",
+          "Zoë"
+        ]
+      },
+      "artwork": [
+        "front.png",
+        "back.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Names/2.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Credit 2"
+        ],
+        "ARTIST": [
+          "Echo feat. Echo Ensemble"
+        ],
+        "ALBUM": [
+          "Names"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "ALBUMARTIST": [
+          "Echo"
+        ],
+        "COMPOSER": [
+          "李",
+          "Zoë"
+        ]
+      },
+      "artwork": [
+        "front.png",
+        "back.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Names/3.flac",
+      "format": "flac",
+      "retagFrom": "Credits/structured.flac",
+      "readable": true,
+      "durationSeconds": 1,
+      "properties": {
+        "TITLE": [
+          "Credit 3"
+        ],
+        "ARTIST": [
+          "Echo & Guest",
+          "Guest"
+        ],
+        "ALBUM": [
+          "Names"
+        ],
+        "TRACKNUMBER": [
+          "1"
+        ],
+        "ALBUMARTIST": [
+          "Echo"
+        ],
+        "COMPOSER": [
+          "李",
+          "Zoë"
+        ]
+      },
+      "artwork": [
+        "front.png",
+        "back.png"
+      ],
+      "issues": []
+    },
+    {
+      "path": "Broken/short.mp4",
+      "format": "alac",
+      "truncateFrom": "Formats/Archive.mp4",
+      "keepBytes": 64,
+      "readable": false,
+      "durationSeconds": 0,
+      "properties": {},
+      "artwork": [],
+      "issues": [
+        "unreadable"
+      ]
+    },
+    {
+      "path": "Broken/short.flac",
+      "format": "flac",
+      "truncateFrom": "Credits/structured.flac",
+      "keepBytes": 4,
+      "readable": false,
+      "durationSeconds": 0,
+      "properties": {},
+      "artwork": [],
+      "issues": [
+        "unreadable"
+      ]
+    },
+    {
+      "path": "Broken/short.ogg",
+      "format": "vorbis",
+      "truncateFrom": "Formats/Stereo.ogg",
+      "keepBytes": 12,
+      "readable": false,
+      "durationSeconds": 0,
+      "properties": {},
+      "artwork": [],
+      "issues": [
+        "unreadable"
+      ]
+    }
+  ],
+  "issueGroups": [
+    {
+      "kind": "inconsistentAlbumArtist",
+      "paths": [
+        "Problems/Compilation/one.mp3",
+        "Problems/Compilation/two.mp3"
+      ]
+    },
+    {
+      "kind": "possibleDuplicates",
+      "paths": [
+        "Duplicates/exact.mp3",
+        "Duplicates/exact-copy.mp3",
+        "Duplicates/candidate.mp3"
+      ]
+    },
+    {
+      "kind": "identicalFiles",
+      "paths": [
+        "Duplicates/exact.mp3",
+        "Duplicates/exact-copy.mp3"
+      ]
+    }
+  ]
+}

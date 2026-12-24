@@ -35,7 +35,8 @@ struct MediaPlayerTests {
     }
 
     @Test func ignoresGrayscaleArtworkAsAccent() {
-        let pixels = Array(repeating: [UInt8(180), 180, 180, 255], count: 48 * 48)
+        let grayscalePixel: [UInt8] = [180, 180, 180, 255]
+        let pixels = Array(repeating: grayscalePixel, count: 48 * 48)
             .flatMap { $0 }
         #expect(ArtworkAccentColor.fromPixels(pixels) == nil)
         #expect(
@@ -208,6 +209,22 @@ struct MediaPlayerTests {
         let separators = ",;&/"
         #expect(
             ArtistCreditRewriter.replacing(
+                "Guest",
+                in: "Artist / Guest x Third",
+                with: "New Guest",
+                separatorCharacters: separators
+            ) == "Artist / New Guest x Third"
+        )
+        #expect(
+            ArtistCreditRewriter.replacing(
+                "Third",
+                in: "Artist X Third",
+                with: "New Third",
+                separatorCharacters: separators
+            ) == "Artist X New Third"
+        )
+        #expect(
+            ArtistCreditRewriter.replacing(
                 "Gorilla Zippo",
                 in: "Gorilla Zippo feat. Anikv & Richie",
                 with: "New Name",
@@ -242,7 +259,7 @@ struct MediaPlayerTests {
 
     @Test func limitsPlaybackQueueAroundSelectedItem() {
         let items = Array(0..<1_000)
-        let window = PlaybackQueueWindow.items(from: items, startingAt: 500)
+        let window = PlaybackQueueWindow.indices(count: items.count, current: 500, repeating: false)
 
         #expect(window.first == 490)
         #expect(window.last == 550)
@@ -252,25 +269,25 @@ struct MediaPlayerTests {
     @Test func limitsPlaybackQueueAtCollectionEdges() {
         let items = Array(0..<1_000)
 
-        #expect(PlaybackQueueWindow.items(from: items, startingAt: 10).first == 0)
-        #expect(PlaybackQueueWindow.items(from: items, startingAt: 10).last == 60)
-        #expect(PlaybackQueueWindow.items(from: items, startingAt: 999).first == 989)
-        #expect(PlaybackQueueWindow.items(from: items, startingAt: 999).last == 999)
+        #expect(PlaybackQueueWindow.indices(count: items.count, current: 10, repeating: false).first == 0)
+        #expect(PlaybackQueueWindow.indices(count: items.count, current: 10, repeating: false).last == 60)
+        #expect(PlaybackQueueWindow.indices(count: items.count, current: 999, repeating: false).first == 989)
+        #expect(PlaybackQueueWindow.indices(count: items.count, current: 999, repeating: false).last == 999)
     }
 
-    @Test func returnsItemsAfterCurrentQueueEntry() {
-        let items = Array(0..<5)
-
-        #expect(PlaybackQueueWindow.itemsAfterCurrent(in: items, currentIndex: 1) == [2, 3, 4])
-        #expect(PlaybackQueueWindow.itemsAfterCurrent(in: items, currentIndex: 4).isEmpty)
-        #expect(PlaybackQueueWindow.itemsAfterCurrent(in: items, currentIndex: nil).isEmpty)
+    @Test @MainActor func returnsItemsAfterCurrentQueueEntry() throws {
+        var order = try #require(PlaybackQueue(Array(0..<5), startingAt: 1))
+        #expect(order.upcoming.map(\.track) == [2, 3, 4])
+        order.select(4)
+        #expect(order.upcoming.isEmpty)
+        #expect(PlaybackQueue<Int>([], startingAt: 0) == nil)
     }
 
     @Test func mapsListeningModesToNativeRepeatMode() {
-        #expect(PlaybackMode.normal.nativeRepeatMode == .none)
-        #expect(PlaybackMode.shuffle.nativeRepeatMode == .none)
-        #expect(PlaybackMode.repeatQueue.nativeRepeatMode == .all)
-        #expect(PlaybackMode.repeatOne.nativeRepeatMode == .one)
+        #expect(PlaybackMode().nativeRepeatMode == .none)
+        #expect(PlaybackMode(shuffle: true).nativeRepeatMode == .none)
+        #expect(PlaybackMode(repeatMode: .queue).nativeRepeatMode == .all)
+        #expect(PlaybackMode(repeatMode: .one).nativeRepeatMode == .one)
     }
 
     @Test func shufflesActualPlaybackQueueStartingWithCurrentItem() {
@@ -384,6 +401,17 @@ struct MediaPlayerTests {
         )
     }
 
+    @Test func keepsXInsideArtistNames() {
+        #expect(CombinedArtistNameParser.names(from: "Static-X") == ["Static-X"])
+        #expect(CombinedArtistNameParser.names(from: "X Ambassadors") == ["X Ambassadors"])
+        #expect(CombinedArtistNameParser.names(from: "Artist X Guest") == ["Artist", "Guest"])
+        #expect(
+            ArtistCreditRewriter.replacing(
+                "X", in: "Static-X feat. Guest", with: "Other", separatorCharacters: ",;&/"
+            ) == nil
+        )
+    }
+
     @Test func normalizesCustomArtistSeparatorCharacters() {
         #expect(
             SmartArtistGroupingSettings.normalizedSeparatorCharacters(" , , & / ")
@@ -431,14 +459,16 @@ struct MediaPlayerTests {
             defaults.removePersistentDomain(forName: suiteName)
         }
 
-        let store = PlaybackRestorationStore(defaults: defaults)
+        let directory = URL.temporaryDirectory.appending(path: suiteName)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PlaybackRestorationStore(defaults: defaults, directory: directory)
         let snapshot = PlaybackRestorationSnapshot(
             queueSongIDs: ["first", "second"],
-            currentSongID: "second",
+            currentIndex: 1,
             playbackTime: 42.5
         )
 
-        store.save(snapshot)
+        try store.save(snapshot)
 
         #expect(store.load() == snapshot)
     }
