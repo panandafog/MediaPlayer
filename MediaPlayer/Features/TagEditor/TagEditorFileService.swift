@@ -384,7 +384,7 @@ nonisolated enum TagFileIO {
 
     // Release TagLib's file handle before reopening the copy for verification.
     // MP4 writes can remain buffered until the writer is destroyed.
-    private static func save(_ edit: TagFileEdit, to workingCopy: URL) throws -> [Picture] {
+    private static func save(_ edit: TagFileEdit, to workingCopy: URL) throws -> [TagLibSwift.Picture] {
         if let padded = try paddedLegacyCopy(workingCopy, in: workingCopy.deletingLastPathComponent()) {
             defer { try? FileManager.default.removeItem(at: padded) }
             _ = try FileManager.default.replaceItemAt(workingCopy, withItemAt: padded)
@@ -402,7 +402,9 @@ nonisolated enum TagFileIO {
             throw TagEditorError.message("\(edit.original.url.lastPathComponent) cannot store: \(rejected.keys.sorted().joined(separator: ", ")).")
         }
         if let artwork = edit.artwork {
-            let pictures = artwork.data.map { [Picture(data: $0, mimeType: artwork.mimeType, description: "", pictureType: .frontCover)] } ?? []
+            let pictures = artwork.data.map {
+                [TagLibSwift.Picture(data: $0, mimeType: artwork.mimeType, description: "", pictureType: .frontCover)]
+            } ?? []
             guard file.setPictures(pictures) else { throw TagEditorError.message("This file format cannot store the selected artwork change.") }
         }
         try file.save()
