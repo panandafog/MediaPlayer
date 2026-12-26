@@ -1,0 +1,97 @@
+name: Release
+run-name: Trackfold release · ${{ inputs.mode }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview checks everything. Publish creates a public source release.
+        type: choice
+        options: [preview, publish]
+        default: preview
+        required: true
+      confirm_tag:
+        description: For publish, enter the exact tag shown in preview (vX.Y.Z)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trackfold-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'panandafog/MediaPlayer' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      tag: ${{ steps.plan.outputs.tag }}
+      notes: ${{ steps.notes.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan build and generate changelog
+        id: plan
+        run: python3 Scripts/release.py plan --run-number "$GITHUB_RUN_NUMBER" --notes CHANGELOG.md >> "$GITHUB_OUTPUT"
+      - name: Show proposed release and verify confirmation
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          CONFIRM: ${{ inputs.confirm_tag }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          echo "Proposed tag $TAG" >> "$GITHUB_STEP_SUMMARY"
+          cat CHANGELOG.md >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$MODE" == publish && "$CONFIRM" != "$TAG" ]]; then
+            echo "Enter $TAG in confirm_tag to publish." >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        id: notes
+        with:
+          name: release-notes-${{ github.run_attempt }}
+          path: CHANGELOG.md
+          retention-days: 14
+
+  checks:
+    needs: plan
+    uses: ./.github/workflows/build.yml
+    with:
+      release_build: ${{ needs.plan.outputs.build }}
+
+  publish:
+    needs: [plan, checks]
+    if: inputs.mode == 'publish' && github.ref == 'refs/heads/master' && github.repository == 'panandafog/MediaPlayer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: ${{ needs.plan.outputs.notes }}
+          merge-multiple: true
+      - name: Publish the tested commit and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "master changed during verification. Start a fresh run." >&2
+            exit 1
+          fi
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$TAG" <<< "$tags"; then
+            echo "Tag $TAG already exists." >&2
+            exit 1
+          fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Trackfold $TAG" --notes-file CHANGELOG.md | tee -a "$GITHUB_STEP_SUMMARY"

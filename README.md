@@ -117,4 +117,4 @@ xcodebuild -project MediaPlayer.xcodeproj -scheme MediaPlayer \
   CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= test
 ```
 
-Pushes and pull requests targeting `master`, `main` or `dev` trigger the build workflow. Its macOS unit-test job runs `-only-testing:MediaPlayerTests` with signing disabled. The [fixture guide](Docs/TagEditorFixtures.md) also documents running just the tag-editor suites.
+GitHub Actions builds Debug, checks unsigned Release archives and runs unit tests for iOS and macOS. See [CI and releases](Docs/Release.md) for local commands, the nightly library benchmark and the manual release workflow. The [fixture guide](Docs/TagEditorFixtures.md) covers the tag-editor suites.

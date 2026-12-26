@@ -1,0 +1,3 @@
+MARKETING_VERSION = 1.0.0
+// Local build number and baseline for the Release workflow.
+CURRENT_PROJECT_VERSION = 7

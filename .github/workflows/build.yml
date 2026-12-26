@@ -2,95 +2,75 @@ name: Build
 
 on:
   push:
-    branches:
-      - master
-      - main
-      - dev
+    branches: [master, main, dev, 'feature/**']
   pull_request:
-    branches:
-      - master
-      - main
-      - dev
+    branches: [master, main, dev]
+  schedule:
+    - cron: '23 1 * * *'
   workflow_dispatch:
+    inputs:
+      large_library:
+        description: Include the 10k, 50k and 100k library benchmark
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      release_build:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: trackfold-build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
 jobs:
-  build:
-    name: Build ${{ matrix.platform }}
+  automation:
+    name: Release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s Tests -v
+      - run: shellcheck Scripts/ci.sh
+
+  xcode:
+    name: ${{ matrix.task }} ${{ matrix.platform }}
     runs-on: macos-26
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: iOS
-            destination: generic/platform=iOS
-            derived_data_directory: MediaPlayerDerivedData-iOS
-          - platform: macOS
-            destination: generic/platform=macOS
-            derived_data_directory: MediaPlayerDerivedData-macOS
-
+        platform: [iOS, macOS]
+        task: [build, test]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Show Xcode version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Xcode
         run: xcodebuild -version
-
-      - name: Build
+      - name: Prepare simulator
+        if: matrix.task == 'test' && matrix.platform == 'iOS'
         run: |
-          xcodebuild \
-            -project MediaPlayer.xcodeproj \
-            -scheme MediaPlayer \
-            -configuration Debug \
-            -destination '${{ matrix.destination }}' \
-            -derivedDataPath "$RUNNER_TEMP/${{ matrix.derived_data_directory }}" \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-  test:
-    name: Test macOS
-    runs-on: macos-26
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Show Xcode version
-        run: xcodebuild -version
-
-      - name: Run unit tests
-        run: |
-          xcodebuild \
-            -project MediaPlayer.xcodeproj \
-            -scheme MediaPlayer \
-            -configuration Debug \
-            -destination 'platform=macOS' \
-            -derivedDataPath "$RUNNER_TEMP/MediaPlayerDerivedData-tests" \
-            -resultBundlePath "$RUNNER_TEMP/TrackfoldTests.xcresult" \
-            CODE_SIGNING_ALLOWED=NO \
-            -only-testing:MediaPlayerTests \
-            test
-
-      - name: Verify edited files with Mutagen
-        run: |
-          python3 -m venv "$RUNNER_TEMP/trackfold-verifier"
-          "$RUNNER_TEMP/trackfold-verifier/bin/python" -m pip install -r Scripts/tag-editor-fixtures-requirements.txt
-          xcrun xcresulttool export attachments \
-            --path "$RUNNER_TEMP/TrackfoldTests.xcresult" \
-            --output-path "$RUNNER_TEMP/trackfold-edits" \
-            --filter 'trackfold-*'
-          "$RUNNER_TEMP/trackfold-verifier/bin/python" Scripts/verify-tag-editor.py "$RUNNER_TEMP/trackfold-edits"
-
-      - name: Check incremental scan performance
-        run: |
-          python3 Scripts/benchmark-tag-editor.py --sizes 1000 --check \
-            --derived-data "$RUNNER_TEMP/MediaPlayerDerivedData-tests" \
-            --report "$RUNNER_TEMP/trackfold-benchmark.json"
-          {
-            echo '### Tag Editor benchmark'
-            echo '~~~json'
-            cat "$RUNNER_TEMP/trackfold-benchmark.json"
-            echo '~~~'
-          } >> "$GITHUB_STEP_SUMMARY"
+          destination=$(python3 Scripts/test-simulator.py --prepare)
+          echo "TEST_DESTINATION=$destination" >> "$GITHUB_ENV"
+      - name: Run Xcode checks
+        env:
+          CI_WORK_DIR: ${{ runner.temp }}/trackfold
+          RELEASE_BUILD: ${{ inputs.release_build }}
+          LARGE_LIBRARY: ${{ github.event_name == 'schedule' || inputs.large_library || inputs.release_build != '' }}
+        run: bash Scripts/ci.sh ${{ matrix.task }} ${{ matrix.platform }}
+      - name: Save logs, test results and benchmarks
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: trackfold-${{ matrix.task }}-${{ matrix.platform }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trackfold/results/
+          retention-days: 7
