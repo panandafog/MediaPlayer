@@ -41,27 +41,16 @@ unit_tests() {
         -resultBundlePath "$bundle" -parallel-testing-enabled NO -only-testing:MediaPlayerTests test
     if [[ "$platform" == iOS ]]; then return; fi
 
+    # Xcode 26 can export unrelated files even with --filter. Each reader
+    # selects its own attachments by their names in the manifest.
+    local edits="$work/${results##*/}-edits"
+    xcrun xcresulttool export attachments --path "$bundle" --output-path "$edits"
     if [[ "${LARGE_LIBRARY:-false}" == true ]]; then
-        xcrun xcresulttool export attachments --path "$bundle" --output-path "$results/library" --filter 'library-*'
-        python3 - "$results/library" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-folder = Path(sys.argv[1])
-reports = [json.loads((folder / item["exportedFileName"]).read_text())
-           for test in json.loads((folder / "manifest.json").read_text())
-           for item in test["attachments"]]
-if sorted(report["tracks"] for report in reports) != [10000, 50000, 100000]:
-    sys.exit("Missing library benchmark results")
-print(json.dumps(reports, indent=2))
-PY
+        python3 Scripts/library_reports.py "$edits" | tee "$results/library.json"
     fi
 
-    local edits="$work/${results##*/}-edits"
     python3 -m venv "$work/verifier"
     "$work/verifier/bin/python" -m pip install -r Scripts/tag-editor-fixtures-requirements.txt
-    xcrun xcresulttool export attachments --path "$bundle" --output-path "$edits" --filter 'trackfold-*'
     "$work/verifier/bin/python" Scripts/verify-tag-editor.py "$edits"
     python3 Scripts/benchmark-tag-editor.py --sizes 1000 --check \
         --derived-data "$work/DerivedData" --report "$results/tag-editor.json"
