@@ -25,6 +25,7 @@ def benchmark(size, derived_data):
         subprocess.run(["xcodebuild", "-project", "MediaPlayer.xcodeproj", "-scheme", "MediaPlayer",
                         "-configuration", "Debug", "-destination", "platform=macOS", "-quiet",
                         "-derivedDataPath", str(derived_data), "CODE_SIGNING_ALLOWED=NO",
+                        "-parallel-testing-enabled", "NO",
                         "-only-testing:MediaPlayerTests/TagEditorBenchmarkTests",
                         "-resultBundlePath", str(result), "test"], env=env, cwd=ROOT, check=True)
         subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", str(result),
