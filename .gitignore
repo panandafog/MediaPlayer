@@ -140,3 +140,12 @@ iOSInjectionProject/
 **/xcshareddata/WorkspaceSettings.xcsettings
 
 # End of https://www.toptal.com/developers/gitignore/api/swift,xcode,macos,cocoapods
+
+# Local signing and delivery files
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.xcarchive/
+*.pkg
+__pycache__/

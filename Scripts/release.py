@@ -1,4 +1,4 @@
-"""Offline release planning and validation of unsigned Trackfold archives."""
+"""Offline release planning and validation of Trackfold archives."""
 import argparse
 from pathlib import Path
 import plistlib
@@ -62,8 +62,11 @@ def plan(args):
 
 
 def verify(archive, platform, build=None):
+    verify_bundle(archive / "Products/Applications/Trackfold.app", platform, build)
+
+
+def verify_bundle(app, platform, build):
     version, base = version_settings()
-    app = archive / "Products/Applications/Trackfold.app"
     mac = platform == "macOS"
     contents = app / "Contents" if mac else app
     info = plistlib.loads((contents / "Info.plist").read_bytes())

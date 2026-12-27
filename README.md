@@ -117,4 +117,4 @@ xcodebuild -project MediaPlayer.xcodeproj -scheme MediaPlayer \
   CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= test
 ```
 
-GitHub Actions builds Debug, checks unsigned Release archives and runs unit tests for iOS and macOS. See [CI and releases](Docs/Release.md) for local commands, the nightly library benchmark and the manual release workflow. The [fixture guide](Docs/TagEditorFixtures.md) covers the tag-editor suites.
+GitHub Actions builds Debug, checks unsigned Release archives and runs unit tests for iOS and macOS. See [CI and releases](Docs/Release.md) for local commands, the nightly library benchmark, GitHub Releases and [TestFlight delivery](Docs/Release.md#deliver-to-testflight). The [fixture guide](Docs/TagEditorFixtures.md) covers the tag-editor suites.

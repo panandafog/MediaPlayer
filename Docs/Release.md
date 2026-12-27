@@ -34,4 +34,51 @@ To preview the notes offline in a checkout with full history and tags, run
 `python3 Scripts/release.py plan --run-number 1 --notes /tmp/trackfold-notes.md`.
 The first release lists all non-merge commits. Later releases start after the previous stable tag.
 
-GitHub Releases contain source and release notes. Signing, TestFlight, App Store submission and macOS notarization require separate distribution setup. No Apple credentials are used by these workflows.
+GitHub Releases contain source and release notes. The separate [TestFlight workflow](https://github.com/panandafog/MediaPlayer/actions/workflows/testflight.yml) handles Apple distribution. Build and Release have no Apple credentials.
+
+## Deliver to TestFlight
+
+Run **Actions → TestFlight → Run workflow** on `master`. Select `both`, `ios` or `macos`. Pushes, pull requests, tags and scheduled builds never start delivery.
+
+| Mode | What happens |
+| --- | --- |
+| `status` (default) | Lists missing secret names in the summary. With all inputs present it checks signing profiles, certificates, Apple access and build inventory. A warning about missing secrets means setup is incomplete even if the status job succeeds. |
+| `package` | Checks signing, runs the full Build workflow and verifies signed IPA or PKG exports on the runner. No API key is required. No package is sent to Apple or saved as a public artifact. |
+| `upload` | Requires `confirm_version` to equal the marketing version from [Version.xcconfig](../Version.xcconfig). Runs all checks and signs every selected package before transport. Checks the head of master and Apple's build inventory again, then uploads and waits for each build to become `VALID`. |
+
+For uploading, both platforms use the larger of the local baseline plus the TestFlight run number and one above the highest existing build or pending upload on the selected platforms. This workflow has its own counter, independent of GitHub Release. Read the actual build number from the run summary.
+
+After a timeout or partial upload, check the exact build in App Store Connect before retrying. If only one platform is missing, start a new run for that platform. The workflow never deletes Apple records. Processing can take up to 45 minutes per platform before the job reports an unconfirmed result. Test group assignment, export compliance, review submission and public release remain manual. The macOS package targets the Mac App Store. Direct distribution via Developer ID and notarization is outside this workflow.
+
+### One-time setup
+
+Use the Apple team `3HG9ZBM8AV` and the explicit bundle ID `com.panandafog.MediaPlayer` for both platforms. Ensure the app and selected platforms exist in App Store Connect. Create separate App Store Connect distribution profiles for iOS and Mac, selecting the certificate whose private key is in the corresponding P12. A certificate with the same team and display name can still have a different fingerprint. If the check reports a mismatch, regenerate the profile with the chosen certificate or provide the matching P12. No certificate revocation is required.
+
+Configure the [app-store environment](https://github.com/panandafog/MediaPlayer/settings/environments) to allow deployments only from the `master` branch. Put the credentials in **Environment secrets**. Keep signing material outside the checkout. The workflow uses a temporary keychain, removes its profiles and limits API key files to the transport step.
+
+| Secret | Value |
+| --- | --- |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID` | Team API key ID and issuer ID with access to Trackfold builds and uploads |
+| `ASC_PRIVATE_KEY_P8_BASE64` | Base64 of the original App Store Connect P8 |
+| `IOS_DISTRIBUTION_P12_BASE64`, `IOS_DISTRIBUTION_P12_PASSWORD` | iOS distribution certificate and private key as Base64 P12, plus the export password |
+| `IOS_PROVISION_PROFILE_BASE64` | Base64 of the iOS distribution profile |
+| `MAC_APP_DISTRIBUTION_P12_BASE64`, `MAC_APP_DISTRIBUTION_P12_PASSWORD` | Mac app distribution certificate and private key as Base64 P12, plus the export password |
+| `MAC_INSTALLER_P12_BASE64`, `MAC_INSTALLER_P12_PASSWORD` | Mac Installer Distribution certificate and private key as Base64 P12, plus the export password |
+| `MAC_PROVISION_PROFILE_BASE64` | Base64 of the Mac App Store profile |
+
+A shared Apple Distribution P12 works for both application identities when both profiles include it. The Mac installer needs a separate identity. Use single-line Base64 for files and raw text for passwords and identifiers. To avoid exposing values in terminal history, pipe each encoded file to GitHub CLI and use the interactive prompt for text secrets. For example, on macOS, with a matching iOS profile stored outside the repository, run
+
+```sh
+base64 -i /path/to/Trackfold.mobileprovision | tr -d '\n' | gh secret set IOS_PROVISION_PROFILE_BASE64 --env app-store -R panandafog/MediaPlayer
+gh secret set IOS_DISTRIBUTION_P12_PASSWORD --env app-store -R panandafog/MediaPlayer
+```
+
+Start with `status` and read the summary, then use `package` to verify signing. Choose `upload` only when ready to send the builds to Apple.
+
+### Local package check
+
+On a Mac with matching identities and profiles installed in Xcode, use a fresh output directory and a positive test build number. This command uses the local keychain and does not upload anything.
+
+```sh
+python3 -m Scripts.delivery.sign both --build 11 --out "$(mktemp -d)"
+```
