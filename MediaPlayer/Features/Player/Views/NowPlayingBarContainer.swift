@@ -14,11 +14,11 @@ struct NowPlayingBarContainer: View {
     let onOpenArtist: (Song) -> Void
     let onOpenAlbum: (Song) -> Void
     @State private var isShowingQueue = false
-    @State private var detailsSong: Song?
+    @State private var detailsSong: PlayerTrack?
 
     var body: some View {
         Group {
-            if let song = player.currentSong {
+            if let song = player.currentTrack {
                 NowPlayingBar(
                     song: song,
                     isPlaying: player.isPlaying,
@@ -57,7 +57,7 @@ struct NowPlayingBarContainer: View {
             PlaybackQueueView(player: player)
         }
         .sheet(item: $detailsSong) { song in
-            TrackDetailsView(song: song)
+            PlayerTrackInfo(track: song)
         }
         .alert(
             "Error",

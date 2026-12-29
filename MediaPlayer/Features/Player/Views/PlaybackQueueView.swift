@@ -22,7 +22,7 @@ struct PlaybackQueueView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let currentSong = player.currentSong {
+                if let currentSong = player.currentTrack {
                     List {
                         Section("Now Playing") {
                             PlaybackQueueRow(
@@ -32,7 +32,7 @@ struct PlaybackQueueView: View {
                         }
 
                         Section("Up Next") {
-                            if player.upcoming.isEmpty {
+                            if !player.hasUpcoming {
                                 Text(endMessage)
                                     .foregroundStyle(.secondary)
                             } else {
@@ -56,7 +56,7 @@ struct PlaybackQueueView: View {
                                     player.moveUpcoming(from: offsets, to: destination, firstID: upcoming.first?.id)
                                 }
                                 .onDelete { offsets in
-                                    let ids = offsets.map { upcoming[upcoming.startIndex + $0].id }
+                                    let ids = offsets.map { upcoming[upcoming.index(upcoming.startIndex, offsetBy: $0)].id }
                                     player.removeUpcoming(ids: Set(ids))
                                 }
                             }
@@ -75,7 +75,7 @@ struct PlaybackQueueView: View {
             .toolbar {
 #if os(iOS)
                 ToolbarItem(placement: .cancellationAction) {
-                    EditButton().disabled(player.upcoming.isEmpty)
+                    EditButton().disabled(!player.hasUpcoming)
                 }
 #endif
                 ToolbarItem(placement: .confirmationAction) {
@@ -91,12 +91,12 @@ struct PlaybackQueueView: View {
 }
 
 private struct PlaybackQueueRow: View {
-    let song: Song
+    let song: PlayerTrack
     var isCurrent = false
 
     var body: some View {
         HStack(spacing: Layout.rowSpacing) {
-            SongArtwork(artwork: song.artwork, size: Layout.artworkSize)
+            PlayerTrackArtwork(track: song, size: Layout.artworkSize)
 
             VStack(alignment: .leading, spacing: Layout.metadataSpacing) {
                 Text(song.title)

@@ -8,6 +8,7 @@ import Combine
 import Foundation
 import MusicKit
 import OSLog
+import SonoraKit
 
 private enum PlaybackPolicy {
     static let progressUpdateInterval: TimeInterval = 0.5
@@ -59,14 +60,29 @@ struct PlaybackSeekTransition {
 
 @MainActor
 final class MusicPlayerViewModel: ObservableObject {
-    @Published private(set) var currentSong: Song?
+    @Published var librarySource = LibrarySource(rawValue: UserDefaults.standard.string(
+        forKey: LibrarySource.preferenceKey
+    ) ?? "") ?? .apple {
+        didSet { UserDefaults.standard.set(librarySource.rawValue, forKey: LibrarySource.preferenceKey) }
+    }
+    let sonora = SonoraLibrary()
+    private let stream = SonoraPlayback()
+    @Published private var appleSong: Song?
+    var currentSong: Song? { stream.active ? nil : appleSong }
+    var currentTrack: PlayerTrack? {
+        if let source = stream.session, let track = stream.queue?.current.track {
+            return .sonora(track, source)
+        }
+        return appleSong.map(PlayerTrack.apple)
+    }
     @Published private(set) var playbackStatus: MusicPlayer.PlaybackStatus = .stopped
     @Published private(set) var errorMessage: String?
     @Published private var queue: PlaybackQueue<Song>?
-    var playbackMode: PlaybackMode { queue?.mode ?? PlaybackMode() }
+    var playbackMode: PlaybackMode { stream.queue?.mode ?? queue?.mode ?? PlaybackMode() }
 
     let sleepTimer = PlaybackSleepTimer()
-    let playbackTime = PlaybackTimeState()
+    private let appleTime = PlaybackTimeState()
+    var playbackTime: PlaybackTimeState { stream.active ? stream.time : appleTime }
     let currentSongState = CurrentSongState()
 
     private let player = ApplicationMusicPlayer.shared
@@ -94,6 +110,9 @@ final class MusicPlayerViewModel: ObservableObject {
 
     init(restorationStore: PlaybackRestorationStore? = nil) {
         self.restorationStore = restorationStore ?? PlaybackRestorationStore()
+        stream.changed = { [weak self] in self?.objectWillChange.send() }
+        stream.report = { [weak self] in self?.errorMessage = $0 }
+        sonora.onDisconnect = { [weak self] in self?.stopStream() }
         subscribeToPlayerState()
         subscribeToQueue()
         subscribeToPlaybackTime()
@@ -101,17 +120,63 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     var isPlaying: Bool {
-        playbackStatus == .playing
+        stream.active ? stream.isPlaying : playbackStatus == .playing
     }
 
-    var upcoming: ArraySlice<PlaybackQueue<Song>.Entry> { queue?.upcoming ?? [] }
+    struct UpcomingTrack: Identifiable {
+        let id: Int
+        let track: PlayerTrack
+    }
+
+    var hasUpcoming: Bool { !(stream.queue?.upcoming.isEmpty ?? queue?.upcoming.isEmpty ?? true) }
+
+    var upcoming: AnyRandomAccessCollection<UpcomingTrack> {
+        if let source = stream.session, let entries = stream.queue?.upcoming {
+            return AnyRandomAccessCollection(entries.lazy.map {
+                UpcomingTrack(id: $0.id, track: .sonora($0.track, source))
+            })
+        }
+        let entries = queue?.upcoming ?? []
+        return AnyRandomAccessCollection(entries.lazy.map { UpcomingTrack(id: $0.id, track: .apple($0.track)) })
+    }
+
+    func playSonora(_ tracks: [SonoraTrack], at index: Int, session: SonoraSession) {
+        guard session === sonora.session,
+              let order = PlaybackQueue(tracks, startingAt: index, mode: stream.queue?.mode ?? PlaybackMode())
+        else { return }
+        if !stream.active { savePlaybackPosition() }
+        _ = beginPlaybackRequest()
+        if appleSong != nil || player.state.playbackStatus == .playing { player.pause() }
+        currentSongState.update(to: nil, source: nil)
+        stream.start(order, session: session)
+    }
+
+    func enqueueSonora(_ tracks: [SonoraTrack], at placement: QueuePlacement, session: SonoraSession) {
+        guard session === sonora.session else { return }
+        guard stream.active else {
+            if appleSong == nil { playSonora(tracks, at: 0, session: session) }
+            else { errorMessage = "Start a Sonora track before adding songs to its queue." }
+            return
+        }
+        stream.edit { $0.enqueue(tracks, at: placement) }
+    }
+
+    private func stopStream() {
+        guard stream.active else { return }
+        stream.stop()
+        currentSongState.update(to: appleSong?.id, source: queue?.current.source)
+        syncPlayerState()
+    }
 
     func play(at index: Int, in songs: [Song], playlistID: String? = nil) async {
+        guard songs.indices.contains(index) else { return }
+        stopStream()
         guard let order = PlaybackQueue(songs, startingAt: index, mode: playbackMode, playlistID: playlistID) else { return }
         await playPreparedQueue(order)
     }
 
     func playFromCurrentQueue(id: Int) async {
+        if stream.active { stream.select(id: id); return }
         guard var order = queue, let index = order.entries.firstIndex(where: { $0.id == id }) else { return }
         order.select(index)
         await playPreparedQueue(order)
@@ -119,6 +184,10 @@ final class MusicPlayerViewModel: ObservableObject {
 
     func enqueue(_ songs: [Song], at placement: QueuePlacement, playlistID: String? = nil) async {
         guard !songs.isEmpty else { return }
+        guard !stream.active else {
+            errorMessage = "Start an Apple Music track before adding songs to its queue."
+            return
+        }
         if queue == nil {
             await play(at: 0, in: songs, playlistID: playlistID)
         } else {
@@ -140,10 +209,15 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     func removeUpcoming(ids: Set<Int>) {
+        if stream.active { stream.edit { $0.remove(ids: ids) }; return }
         editQueue { $0.remove(ids: ids) }
     }
 
     func moveUpcoming(from offsets: IndexSet, to destination: Int, firstID: Int?) {
+        if stream.active {
+            stream.edit { $0.move(from: offsets, to: destination, expectedFirstID: firstID) }
+            return
+        }
         editQueue { $0.move(from: offsets, to: destination, expectedFirstID: firstID) }
     }
 
@@ -160,6 +234,7 @@ final class MusicPlayerViewModel: ObservableObject {
     func setSleepTimer(minutes: Int) {
         sleepTimer.schedule(seconds: Double(minutes) * 60) { [weak self] in
             guard let self else { return }
+            if stream.active { stream.pause(); return }
             // Expiry must never start playback if the user already paused.
             player.pause()
             syncPlaybackState()
@@ -168,6 +243,7 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     func togglePlayback() async {
+        if stream.active { stream.toggle(); return }
         guard !isReplacingPlaybackQueue else { return }
         if isPlaying {
             _ = beginPlaybackRequest()
@@ -185,6 +261,7 @@ final class MusicPlayerViewModel: ObservableObject {
 
         do {
             try await player.play()
+            guard isCurrentPlaybackRequest(requestID) else { return }
             syncPlaybackState()
         } catch {
             guard isCurrentPlaybackRequest(requestID) else {
@@ -206,6 +283,7 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     func skipToNextSong() async {
+        if stream.active { stream.advance(1); return }
         do {
             try await player.skipToNextEntry()
             schedulePlayerStateRefresh()
@@ -215,6 +293,7 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     func skipToPreviousSong() async {
+        if stream.active { stream.advance(-1); return }
         do {
             try await player.skipToPreviousEntry()
             schedulePlayerStateRefresh()
@@ -224,11 +303,13 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     func setPlaybackMode(_ mode: PlaybackMode) {
+        if stream.active { stream.edit { $0.setMode(mode) }; return }
         guard mode != playbackMode else { return }
         editQueue { $0.setMode(mode) }
     }
 
     func seek(to time: TimeInterval) {
+        if stream.active { stream.seek(to: time); return }
         let normalizedTime = PlaybackProgress.normalizedTime(
             time,
             duration: currentSong?.duration
@@ -252,8 +333,8 @@ final class MusicPlayerViewModel: ObservableObject {
         guard queue != nil, !librarySongs.isEmpty else { return }
         let songsByID = Dictionary(librarySongs.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
 
-        if let currentSong, let updatedSong = songsByID[currentSong.id] {
-            self.currentSong = updatedSong
+        if let appleSong, let updatedSong = songsByID[appleSong.id] {
+            self.appleSong = updatedSong
         }
         queue?.updateTracks { songsByID[$0.id] ?? $0 }
     }
@@ -269,7 +350,7 @@ final class MusicPlayerViewModel: ObservableObject {
     ) async {
         syncPlayerState()
 
-        guard !didAttemptPlaybackRestoration,
+        guard librarySource == .apple, !stream.active, !didAttemptPlaybackRestoration,
               currentSong == nil,
               !librarySongs.isEmpty,
               let snapshot = restorationStore.load() else {
@@ -376,6 +457,11 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     private func syncPlayerState() {
+        if stream.active {
+            if player.state.playbackStatus == .playing { player.pause() }
+            stream.syncTime()
+            return
+        }
         syncQueueState()
         syncPlaybackState()
     }
@@ -475,7 +561,7 @@ final class MusicPlayerViewModel: ObservableObject {
     private func updateCurrentSong(_ song: Song) {
         recordedCurrentTrack = false
         beginNewTrack(at: song)
-        currentSong = song
+        appleSong = song
         currentSongState.update(to: song.id, source: queue?.current.source)
     }
 
@@ -663,7 +749,7 @@ final class MusicPlayerViewModel: ObservableObject {
     }
 
     private func persistPlaybackSnapshot(force: Bool = false) {
-        guard !isRestoringPlayback else {
+        guard !stream.active, !isRestoringPlayback else {
             return
         }
 

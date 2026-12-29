@@ -6,6 +6,7 @@
 //
 
 import MusicKit
+import SonoraKit
 import SwiftUI
 
 struct ContentView: View {
@@ -15,7 +16,7 @@ struct ContentView: View {
     @EnvironmentObject private var tagEditor: TagEditorModel
 #endif
 
-    let player: MusicPlayerViewModel
+    @ObservedObject var player: MusicPlayerViewModel
     @ObservedObject var library: MusicLibraryViewModel
 #if os(macOS)
     @ObservedObject var mainWindowNavigation: MainWindowNavigation
@@ -91,9 +92,13 @@ struct ContentView: View {
             PlayerSettingsView()
         }
 #endif
-        .task {
+        .task(id: player.librarySource) {
             updateSmartArtistGrouping()
-            await loadLibraryAndRestorePlayback()
+            if player.librarySource == .sonora {
+                await player.sonora.restore()
+            } else {
+                await loadLibraryAndRestorePlayback()
+            }
 #if os(macOS)
             openRequestedMainWindowDestination()
 #endif
@@ -142,7 +147,51 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
     private var navigationContent: some View {
+        if player.librarySource == .sonora {
+            NavigationStack {
+                SonoraLibraryView(library: player.sonora, player: player, onQuickSearch: quickSearch)
+                    .toolbar {
+                        ToolbarItem(placement: .navigation) { sourceMenu }
+#if os(macOS)
+                        ToolbarItem(placement: .primaryAction) {
+                            SettingsLink { Label("Settings", systemImage: "gearshape") }
+                        }
+                        ToolbarItem(placement: .secondaryAction) {
+                            Button("Tag Editor", systemImage: "tag") {
+                                tagEditor.open()
+                                openWindow(id: TagEditorModel.windowID)
+                            }
+                        }
+#else
+                        ToolbarItem(placement: .secondaryAction) {
+                            Button("Settings", systemImage: "gearshape") { isShowingSettings = true }
+                        }
+#endif
+                    }
+            }
+            .environment(\.playerAccessoryHeight, bottomAccessoryHeight)
+        } else {
+            appleNavigation
+        }
+    }
+
+    private var sourceMenu: some View {
+        Menu {
+            Picker("Music Source", selection: $player.librarySource) {
+                ForEach(LibrarySource.allCases) { source in
+                    Label(source.rawValue, systemImage: source == .apple ? "music.note" : "externaldrive.connected.to.line.below")
+                        .tag(source)
+                }
+            }
+        } label: {
+            Label("Music Source", systemImage: "music.note.house")
+        }
+        .help("Choose Apple Music or Sonora")
+    }
+
+    private var appleNavigation: some View {
         NavigationStack(path: Binding(
             get: { navigationPath },
             set: { newPath in
@@ -157,6 +206,7 @@ struct ContentView: View {
             )
             .navigationTitle(library.section.title)
             .toolbar {
+                ToolbarItem(placement: .navigation) { sourceMenu }
                 if navigationPath.isEmpty && (history.canGoBack || history.canGoForward) {
                     ToolbarItemGroup(placement: .navigation) {
                         Button("Back", systemImage: "chevron.backward", action: goBack)
@@ -255,6 +305,7 @@ struct ContentView: View {
     }
 
     private func loadLibraryAndRestorePlayback() async {
+        guard player.librarySource == .apple else { return }
         await library.loadIfAuthorized()
         await player.restorePlaybackIfNeeded(
             from: library.songs,
@@ -335,12 +386,20 @@ struct ContentView: View {
     }
 
     private func revealSong() {
+        if case .sonora(let track, _) = player.currentTrack {
+            player.librarySource = .sonora
+            player.sonora.query = ""
+            player.sonora.revealID = track.id
+            return
+        }
+        player.librarySource = .apple
         guard let song = player.currentSong else { return }
         navigate(to: LibraryPage(section: .songs))
         library.requestReveal(song.id)
     }
 
     private func open(_ destination: LibraryNavigationDestination) {
+        player.librarySource = .apple
         var next = currentPage
         if let index = navigationPath.lastIndex(of: destination) {
             next.path = Array(navigationPath.prefix(index + 1))
@@ -359,8 +418,8 @@ struct ContentView: View {
         switch request.action {
         case .open(let destination): open(destination)
         case .revealSong: revealSong()
-        case .back: goBack()
-        case .forward: goForward()
+        case .back: if player.librarySource == .apple { goBack() }
+        case .forward: if player.librarySource == .apple { goForward() }
         }
         mainWindowNavigation.consume(request.id)
     }

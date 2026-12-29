@@ -1,0 +1,261 @@
+openapi: 3.0.3
+info:
+  title: Sonora Player API
+  version: 1.0.0-rc.1
+  description: |
+    Контракт интеграции нативного проигрывателя. Авторизация через системный браузер и Clavis ID.
+    Токен выдаёт Sonora. Владелец получает и потоковое аудио, и управление домашним устройством.
+    Нельзя передавать имя арендатора, токен в URL или заголовок X-Tenant-ID.
+servers:
+  - url: https://music.mlnn.me
+security:
+  - bearer: []
+paths:
+  /auth/mobile:
+    get:
+      operationId: beginMobileLogin
+      summary: Открыть в системном браузере
+      description: |
+        После входа Clavis ID браузер возвращает приложение на me.mlnn.music:/oauth/callback?code=...&state=...
+        Проверьте URI и state. Код одноразовый, действует 60 секунд. Сервер не принимает произвольный redirect_uri.
+      security: []
+      parameters:
+        - name: code_challenge_method
+          in: query
+          required: true
+          schema: {type: string, enum: [S256]}
+        - name: code_challenge
+          in: query
+          required: true
+          schema: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+        - name: state
+          in: query
+          required: true
+          schema: {type: string, pattern: '^[A-Za-z0-9_-]{22,128}$'}
+      responses:
+        '303':
+          description: Перенаправление в Clavis ID
+          headers:
+            Location: {schema: {type: string, format: uri}}
+        '400': {$ref: '#/components/responses/Bad'}
+        '429': {$ref: '#/components/responses/Busy'}
+  /api/v1/session:
+    post:
+      operationId: exchangeCode
+      summary: Обменять код приложения и исходный PKCE verifier на сеанс Sonora
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, code_verifier]
+              properties:
+                code: {type: string, minLength: 1}
+                code_verifier: {type: string, pattern: '^[A-Za-z0-9._~-]{43,128}$'}
+      responses:
+        '200':
+          description: Время жизни в секундах. Сохраните токен в защищённом хранилище ОС.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_in]
+                properties:
+                  access_token: {type: string}
+                  token_type: {type: string, enum: [Bearer]}
+                  expires_in: {type: integer, minimum: 1}
+        '400': {$ref: '#/components/responses/Bad'}
+        '401': {description: "Код истёк, использован или verifier не совпал"}
+        '429': {$ref: '#/components/responses/Busy'}
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Закрыть текущий сеанс Sonora
+      responses:
+        '204': {description: "Сеанс закрыт, удалить локальный токен"}
+        '401': {$ref: '#/components/responses/Login'}
+  /api/v1/library:
+    get:
+      operationId: listTracks
+      summary: Весь каталог, сгруппированный по folder и отсортированный по номеру и названию
+      responses:
+        '200':
+          description: Плоский массив треков
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Track'}}
+        '401': {$ref: '#/components/responses/Login'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/cover/{id}:
+    get:
+      operationId: getCover
+      summary: Получить обложку по непустому значению Track.cover
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: Байты изображения. Формат указан в Content-Type.
+          content:
+            'image/*': {schema: {type: string, format: binary}}
+        '401': {$ref: '#/components/responses/Login'}
+        '404': {$ref: '#/components/responses/Missing'}
+  /api/v1/tracks/{id}/stream:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    head:
+      operationId: inspectTrack
+      summary: Узнать размер потока и ETag без загрузки файла
+      responses:
+        '200':
+          description: Метаданные представления
+          headers:
+            Content-Length: {$ref: '#/components/headers/Size'}
+            ETag: {$ref: '#/components/headers/ETag'}
+            Accept-Ranges: {$ref: '#/components/headers/Bytes'}
+        '401': {$ref: '#/components/responses/Login'}
+        '404': {$ref: '#/components/responses/Missing'}
+    get:
+      operationId: streamTrack
+      summary: Воспроизвести на клиенте исходный FLAC без изменения очереди Raspberry Pi
+      description: Используйте один байтовый диапазон за запрос. Для перемотки по времени применяйте FLAC-декодер.
+      parameters:
+        - in: header
+          name: Range
+          schema: {type: string, example: 'bytes=0-65535'}
+        - in: header
+          name: If-Range
+          schema: {type: string}
+          description: ETag из HEAD с кавычками. При изменении версии возможен полный ответ 200.
+      responses:
+        '200':
+          description: Полный FLAC
+          headers:
+            Content-Length: {$ref: '#/components/headers/Size'}
+            ETag: {$ref: '#/components/headers/ETag'}
+            Accept-Ranges: {$ref: '#/components/headers/Bytes'}
+          content:
+            audio/flac: {schema: {type: string, format: binary}}
+        '206':
+          description: Запрошенные байты включительно
+          headers:
+            Content-Length: {$ref: '#/components/headers/Size'}
+            Content-Range: {schema: {type: string, example: 'bytes 0-65535/23456789'}}
+            ETag: {$ref: '#/components/headers/ETag'}
+            Accept-Ranges: {$ref: '#/components/headers/Bytes'}
+          content:
+            audio/flac: {schema: {type: string, format: binary}}
+        '401': {$ref: '#/components/responses/Login'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Missing'}
+        '416': {description: "Диапазон вне файла или некорректен. Повторить HEAD."}
+        '429': {$ref: '#/components/responses/Busy'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/state:
+    get:
+      operationId: getPlayer
+      summary: Состояние удалённого проигрывателя и его очереди
+      responses:
+        '200':
+          description: Даже при выключенной Pi возвращается JSON со state offline
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/State'}
+        '401': {$ref: '#/components/responses/Login'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/control:
+    post:
+      operationId: controlPlayer
+      summary: Управлять Raspberry Pi. Изменяет реальное воспроизведение.
+      description: |
+        Сначала вызовите getPlayer. Для повтора одной команды сохраните тело, включая request и revision.
+        Защита от дубликатов действует в текущем процессе до двух минут. Перечитайте состояние при конфликте.
+        Для play и add требуется tracks. Для jump, playNext, remove указывайте position, для seek указывайте seconds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Command'}
+            examples:
+              start: {value: {action: play, request: demo-1, revision: '7//stop', tracks: [demo-a], position: 0}}
+              seek: {value: {action: seek, request: demo-2, revision: '8/42/play', seconds: 75}}
+              pause: {value: {action: pause, request: demo-3, revision: '8/42/play'}}
+      responses:
+        '200': {description: "Команда принята, тело пустое. Вызовите getPlayer."}
+        '400': {$ref: '#/components/responses/Bad'}
+        '401': {$ref: '#/components/responses/Login'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: "Состояние изменилось, очередь занята, request уже связан с другой операцией или требуется подтверждение замены"}
+        '429': {$ref: '#/components/responses/Busy'}
+        '502': {description: "Проигрыватель отклонил команду. Перечитайте состояние перед следующим действием."}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Токен Sonora из POST /api/v1/session
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Непрозрачный идентификатор, кодировать как один сегмент URL
+  headers:
+    Size: {schema: {type: integer, format: int64, minimum: 0}}
+    ETag: {schema: {type: string}}
+    Bytes: {schema: {type: string, enum: [bytes]}}
+  responses:
+    Login: {description: "Сеанс недействителен, запустить вход заново"}
+    Forbidden: {description: "Запрещённый источник, арендатор или недостаточно прав"}
+    Missing: {description: "Объект не найден, обновить каталог"}
+    Bad: {description: "Неверные параметры или формат запроса"}
+    Busy: {description: "Превышен лимит, повторить с задержкой"}
+    Unavailable: {description: "Источник музыки или удалённый плеер недоступен"}
+  schemas:
+    Track:
+      type: object
+      required: [id, size, artist, album, title, number, hz, bits, seconds, cover, folder]
+      properties:
+        id: {type: string, example: demo-a, description: "Идентификатор версии трека"}
+        size: {type: integer, format: int64, minimum: 0, example: 23456789}
+        artist: {type: string, example: Example Artist}
+        album: {type: string, example: Test Album}
+        title: {type: string, example: First Track}
+        number: {type: integer, minimum: 0, example: 1}
+        hz: {type: integer, example: 96000}
+        bits: {type: integer, example: 24}
+        seconds: {type: integer, format: int64, minimum: 0, example: 243}
+        cover: {type: string, example: demo-a, description: "Пустая строка при отсутствии обложки"}
+        folder: {type: string, example: Example Artist/Test Album, description: "Ключ группировки альбома"}
+    State:
+      type: object
+      required: [state, revision, position, elapsed, duration, audio, queue, foreign, failed]
+      properties:
+        state: {type: string, enum: [play, pause, stop, offline]}
+        revision: {type: string, example: '8/42/play', description: "Копировать целиком. Может быть пустой при offline."}
+        position: {type: integer, minimum: -1, description: "Индекс с нуля или -1"}
+        elapsed: {type: number, format: double, description: "Секунды"}
+        duration: {type: number, format: double, description: "Секунды"}
+        audio: {type: string, example: '96000:24:2'}
+        queue: {type: array, items: {type: string}, description: "ID с повторами. Пустая строка обозначает чужой трек."}
+        foreign: {type: boolean}
+        failed: {type: boolean}
+    Command:
+      type: object
+      additionalProperties: false
+      required: [action, request, revision]
+      properties:
+        action: {type: string, enum: [play, add, jump, remove, playNext, pause, resume, stop, next, previous, seek]}
+        request: {type: string, minLength: 1, maxLength: 96, description: "Уникальный идентификатор действия, до 96 байт. Рекомендуется UUID."}
+        revision: {type: string, minLength: 1}
+        tracks: {type: array, minItems: 1, maxItems: 300, items: {type: string}}
+        position: {type: integer, minimum: 0, default: 0}
+        seconds: {type: integer, minimum: 0}
+        replace: {type: boolean, default: false, description: "Только после явного согласия на замену чужой очереди"}

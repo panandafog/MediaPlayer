@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BACE00000000000000000005 /* SonoraDemoSupport in Frameworks */ = {isa = PBXBuildFile; productRef = BACE00000000000000000003 /* SonoraDemoSupport */; };
+		BACE00000000000000000004 /* SonoraKit in Frameworks */ = {isa = PBXBuildFile; productRef = BACE00000000000000000002 /* SonoraKit */; };
 		0B21008F2FDC5E00003D6615 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0B21008E2FDC5E00003D6615 /* AppIcon.icon */; };
 		0B2100902FDC5E00003D6615 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0B21008E2FDC5E00003D6615 /* AppIcon.icon */; };
 		0B2100912FDC5E00003D6615 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0B21008E2FDC5E00003D6615 /* AppIcon.icon */; };
@@ -77,6 +79,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BACE00000000000000000004 /* SonoraKit in Frameworks */,
+				BACE00000000000000000005 /* SonoraDemoSupport in Frameworks */,
 				0B8A00012FDD000000000001 /* TagLibSwift in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -140,6 +144,8 @@
 			);
 			name = MediaPlayer;
 			packageProductDependencies = (
+				BACE00000000000000000002 /* SonoraKit */,
+				BACE00000000000000000003 /* SonoraDemoSupport */,
 				0B8A00032FDD000000000001 /* TagLibSwift */,
 			);
 			productName = Trackfold;
@@ -229,6 +235,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			packageReferences = (
+				BACE00000000000000000001 /* XCLocalSwiftPackageReference "SonoraKit" */,
 				0B8A00022FDD000000000001 /* XCRemoteSwiftPackageReference "TagLibSwift" */,
 			);
 			targets = (
@@ -436,6 +443,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				"INFOPLIST_FILE[sdk=iphoneos*]" = "MediaPlayer/Info-iOS.plist";
 				"INFOPLIST_FILE[sdk=iphonesimulator*]" = "MediaPlayer/Info-iOS.plist";
+				"INFOPLIST_FILE[sdk=macosx*]" = "Info-macOS.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Trackfold;
 				INFOPLIST_KEY_CFBundleName = Trackfold;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
@@ -488,6 +496,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				"INFOPLIST_FILE[sdk=iphoneos*]" = "MediaPlayer/Info-iOS.plist";
 				"INFOPLIST_FILE[sdk=iphonesimulator*]" = "MediaPlayer/Info-iOS.plist";
+				"INFOPLIST_FILE[sdk=macosx*]" = "Info-macOS.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Trackfold;
 				INFOPLIST_KEY_CFBundleName = Trackfold;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
@@ -669,6 +678,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		BACE00000000000000000001 /* XCLocalSwiftPackageReference "SonoraKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Vendor/SonoraKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		0B8A00022FDD000000000001 /* XCRemoteSwiftPackageReference "TagLibSwift" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -681,6 +697,16 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		BACE00000000000000000003 /* SonoraDemoSupport */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BACE00000000000000000001 /* XCLocalSwiftPackageReference "SonoraKit" */;
+			productName = SonoraDemoSupport;
+		};
+		BACE00000000000000000002 /* SonoraKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BACE00000000000000000001 /* XCLocalSwiftPackageReference "SonoraKit" */;
+			productName = SonoraKit;
+		};
 		0B8A00032FDD000000000001 /* TagLibSwift */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 0B8A00022FDD000000000001 /* XCRemoteSwiftPackageReference "TagLibSwift" */;

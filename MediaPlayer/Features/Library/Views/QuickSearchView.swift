@@ -1,4 +1,5 @@
 import MusicKit
+import SonoraKit
 import SwiftUI
 
 struct QuickSearchView: View {
@@ -6,9 +7,22 @@ struct QuickSearchView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var library: MusicLibraryViewModel
-    let player: MusicPlayerViewModel
+    @ObservedObject var player: MusicPlayerViewModel
+    @ObservedObject private var sonora: SonoraLibrary
+
+    init(library: MusicLibraryViewModel, player: MusicPlayerViewModel) {
+        self.library = library
+        self.player = player
+        self.sonora = player.sonora
+    }
+
+    private var usesSonora: Bool { player.librarySource == .sonora }
+    private var prompt: String {
+        usesSonora ? "Song, artist, album or folder" : "Song, artist, album, genre or year"
+    }
+
     @State private var text = ""
-    @State private var matches: [Song] = []
+    @State private var matches: [PlayerTrack] = []
     @State private var selection = 0
     @State private var loaded: Request?
     @State private var submitted: Request?
@@ -16,12 +30,15 @@ struct QuickSearchView: View {
 
     private struct Request: Equatable {
         let text: String
-        let revision: Int
-        let sort: MusicLibrarySortOption
+        let revision: Int?
+        let sort: MusicLibrarySortOption?
+        let sonoraRevision: UUID?
     }
 
     private var request: Request {
-        Request(text: text, revision: library.revision, sort: library.sortOption)
+        Request(text: text, revision: usesSonora ? nil : library.revision,
+                sort: usesSonora ? nil : library.sortOption,
+                sonoraRevision: usesSonora ? sonora.catalog.revision : nil)
     }
 
     var body: some View {
@@ -29,7 +46,7 @@ struct QuickSearchView: View {
             HStack(spacing: 12) {
 #if os(macOS)
                 MacLibrarySearchField(
-                    text: $text, prompt: "Song, artist, album, genre or year",
+                    text: $text, prompt: prompt,
                     accessibilityLabel: "Quick Search",
                     commands: .init(move: { _ = step($0) }, submit: submit, cancel: { dismiss() })
                 )
@@ -37,7 +54,7 @@ struct QuickSearchView: View {
                 .controlSize(.large)
 #else
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Song, artist, album, genre or year", text: $text)
+                TextField(prompt, text: $text)
                     .textFieldStyle(.plain)
                     .font(.title3)
                     .focused($focused)
@@ -51,10 +68,13 @@ struct QuickSearchView: View {
             }
             .padding()
             Divider()
-            if library.authorizationStatus != .authorized {
+            if usesSonora && sonora.session == nil && !sonora.isLoading {
+                ContentUnavailableView("Open Sonora", systemImage: "waveform",
+                    description: Text("Sign in or try the offline demo in Trackfold’s main window."))
+            } else if !usesSonora && library.authorizationStatus != .authorized {
                 ContentUnavailableView("Library Access Required", systemImage: "lock",
                     description: Text("Allow music library access in Trackfold’s main window."))
-            } else if library.isLoading && library.isEmpty || loaded != request {
+            } else if (usesSonora ? sonora.isLoading : library.isLoading && library.isEmpty) || loaded != request {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if matches.isEmpty {
                 ContentUnavailableView.search(text: text)
@@ -65,9 +85,9 @@ struct QuickSearchView: View {
 #if os(macOS)
         .frame(width: 520, height: 398)
 #endif
-        .task {
+        .task(id: player.librarySource) {
             focused = true
-            await library.loadIfAuthorized()
+            if !usesSonora { await library.loadIfAuthorized() }
         }
         .onChange(of: text) {
             if submitted != request { submitted = nil }
@@ -75,7 +95,14 @@ struct QuickSearchView: View {
         .task(id: request) {
             let input = request
             do {
-                let songs = try await library.quickSearch(input.text)
+                let songs: [PlayerTrack]
+                if usesSonora {
+                    guard let session = sonora.session else { matches = []; return }
+                    let tracks = await sonora.catalog.quickSearch(input.text)
+                    songs = tracks.map { .sonora($0, session) }
+                } else {
+                    songs = try await library.quickSearch(input.text).map(PlayerTrack.apple)
+                }
                 try Task.checkCancellation()
                 guard input == request else { return }
                 selection = 0
@@ -100,7 +127,7 @@ struct QuickSearchView: View {
                     ForEach(matches.enumerated(), id: \.offset) { index, song in
                         Button { play(song) } label: {
                             HStack(spacing: 12) {
-                                SongArtwork(artwork: song.artwork, size: 38)
+                                PlayerTrackArtwork(track: song, size: 38)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(song.title).fontWeight(.medium)
                                     Text([song.artistName, song.albumTitle].compactMap { $0 }.joined(separator: " · "))
@@ -119,7 +146,14 @@ struct QuickSearchView: View {
                         .background(selection == index ? Color.accentColor.opacity(0.16) : .clear,
                                     in: RoundedRectangle(cornerRadius: 9))
                         .accessibilityAddTraits(selection == index ? .isSelected : [])
-                        .contextMenu { QueueActions(player: player, songs: [song]) }
+                        .contextMenu {
+                            switch song {
+                            case .apple(let item):
+                                QueueActions(player: player, songs: [item])
+                            case .sonora(let item, let session):
+                                SonoraQueueActions(player: player, track: item, session: session)
+                            }
+                        }
                         .id(index)
                     }
                 }
@@ -144,10 +178,18 @@ struct QuickSearchView: View {
         return .handled
     }
 
-    private func play(_ song: Song) {
-        let queue = library.sortedSongs
-        guard let index = queue.firstIndex(where: { $0.id == song.id }) else { return }
-        dismiss()
-        Task { await player.play(at: index, in: queue) }
+    private func play(_ track: PlayerTrack) {
+        switch track {
+        case .apple(let song):
+            let queue = library.sortedSongs
+            guard let index = queue.firstIndex(where: { $0.id == song.id }) else { return }
+            dismiss()
+            Task { await player.play(at: index, in: queue) }
+        case .sonora(let song, let session):
+            let queue = sonora.catalog.tracks
+            guard let index = queue.firstIndex(where: { $0.id == song.id }) else { return }
+            dismiss()
+            player.playSonora(queue, at: index, session: session)
+        }
     }
 }

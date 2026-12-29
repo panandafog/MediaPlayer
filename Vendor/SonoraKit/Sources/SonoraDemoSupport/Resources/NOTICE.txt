@@ -1,0 +1,1 @@
+The demo uses an original, locally generated instrumental test clip.

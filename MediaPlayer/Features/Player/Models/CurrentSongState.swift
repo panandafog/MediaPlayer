@@ -6,7 +6,7 @@ final class CurrentSongState: ObservableObject {
     @Published private var songID: MusicItemID?
     @Published private var source: PlaylistPosition?
 
-    func update(to songID: MusicItemID, source: PlaylistPosition?) {
+    func update(to songID: MusicItemID?, source: PlaylistPosition?) {
         if self.songID != songID { self.songID = songID }
         if self.source != source { self.source = source }
     }

@@ -1,6 +1,17 @@
 # Trackfold
 
-Cross-platform SwiftUI music player for iOS and macOS. The current MVP reads tracks from the user's Music library and plays them through MusicKit.
+Cross-platform SwiftUI music player for iOS and macOS. Choose **Music Source** in the toolbar to browse Apple Music (MusicKit) or a Sonora FLAC library. The app remembers the last source.
+
+## Sonora
+
+[Sonora in Trackfold (in Russian)](Docs/Sonora.md) walks through the offline demo, Clavis ID sign-in, local playback and the Raspberry Pi remote.
+
+- Choose **Sonora → Try Offline Demo** to browse the bundled *Tide* sample and try a simulated Raspberry Pi. This session uses in-memory data. **Leave Demo** discards it.
+- For a real library at **music.mlnn.me**, use **Sign in with Clavis ID**. SonoraKit handles sign-in and stores the session in Keychain. The callback scheme is `me.mlnn.music`. Avoid installing the standalone SonoraDemo app alongside Trackfold because it registers the same scheme.
+- Tap a track to play FLAC on this device. Search covers titles, artists, albums and folders. Quick Search uses the selected source. Browsing another source keeps the current track playing. Starting a different source switches local playback. The queues are separate and only Apple Music playback is restored across launches.
+- Open **Raspberry Pi** to check playback and control the remote queue. Use a track’s menu to send a track or a visible list of up to 300 tracks. Replacing the Pi queue requires confirmation. If the queue changes, review its current state before trying again.
+
+The local Swift package in `Vendor/SonoraKit` includes the SDK, demo resources, API notes, test suite and the example model used by its tests. The standalone example app is omitted. Run `swift test --package-path Vendor/SonoraKit` for the SDK tests. The app’s offline integration tests are in `MediaPlayerTests/SonoraIntegrationTests.swift`.
 
 ## Playback controls
 

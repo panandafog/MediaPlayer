@@ -22,7 +22,7 @@ struct MusicLibraryMenu: View {
                 .keyboardShortcut("k", modifiers: .command)
 #endif
             Button("Show Current Song", systemImage: "music.note.list", action: onRevealSong)
-                .disabled(player.currentSong == nil)
+                .disabled(player.currentTrack == nil)
             Section("Browse") {
                 Picker("Browse Library", selection: $section) {
                     ForEach(MusicLibrarySection.allCases) { section in

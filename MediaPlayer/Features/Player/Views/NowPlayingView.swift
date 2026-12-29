@@ -20,7 +20,7 @@ struct NowPlayingView: View {
     let onOpenAlbum: ((Song) -> Void)?
     let animatesLayoutChanges: Bool
     @State private var isShowingQueue = false
-    @State private var detailsSong: Song?
+    @State private var detailsSong: PlayerTrack?
     @State private var artworkLoadState = HighResolutionArtworkState()
 
     init(
@@ -37,7 +37,7 @@ struct NowPlayingView: View {
 
     var body: some View {
         Group {
-            if let song = player.currentSong {
+            if let song = player.currentTrack {
                 NowPlayingContent(
                     song: song,
                     isPlaying: player.isPlaying,
@@ -94,7 +94,7 @@ struct NowPlayingView: View {
             PlaybackQueueView(player: player)
         }
         .sheet(item: $detailsSong) { song in
-            TrackDetailsView(song: song)
+            PlayerTrackInfo(track: song)
         }
     }
 }
@@ -142,7 +142,7 @@ private enum BackgroundStyle {
 private struct NowPlayingContent: View {
     @Environment(\.accessibilityEnabled) private var accessibilityEnabled
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
-    let song: Song
+    let song: PlayerTrack
     let isPlaying: Bool
     let playbackMode: PlaybackMode
     @ObservedObject var playbackTime: PlaybackTimeState
@@ -302,18 +302,14 @@ private struct NowPlayingContent: View {
                 title: song.artistName,
                 font: .system(size: metrics.immersiveArtistSize, weight: .medium),
                 foregroundStyle: .secondary,
-                action: onOpenArtist.map { action in
-                    { action(song) }
-                }
+                action: song.appleSong.flatMap { value in onOpenArtist.map { action in { action(value) } } }
             )
 
             PlayerMetadataLink(
                 title: song.albumTitle ?? "Unknown Album",
                 font: .system(size: metrics.immersiveAlbumSize),
                 foregroundStyle: .tertiary,
-                action: onOpenAlbum.map { action in
-                    { action(song) }
-                }
+                action: song.appleSong.flatMap { value in onOpenAlbum.map { action in { action(value) } } }
             )
         }
     }
@@ -403,8 +399,8 @@ private struct NowPlayingContent: View {
 
     @ViewBuilder
     private func artwork(size: CGFloat) -> some View {
-        let image = SongArtwork(
-            artwork: song.artwork,
+        let image = PlayerTrackArtwork(
+            track: song,
             size: size,
             usesHighResolutionSource: true,
             highResolutionState: artworkLoadState
@@ -508,17 +504,13 @@ private struct NowPlayingContent: View {
                 title: song.artistName,
                 font: .headline,
                 foregroundStyle: .secondary,
-                action: onOpenArtist.map { action in
-                    { action(song) }
-                }
+                action: song.appleSong.flatMap { value in onOpenArtist.map { action in { action(value) } } }
             )
             PlayerMetadataLink(
                 title: song.albumTitle ?? "Unknown Album",
                 font: .subheadline,
                 foregroundStyle: .tertiary,
-                action: onOpenAlbum.map { action in
-                    { action(song) }
-                }
+                action: song.appleSong.flatMap { value in onOpenAlbum.map { action in { action(value) } } }
             )
         }
     }

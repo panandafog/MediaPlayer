@@ -8,7 +8,7 @@ import MusicKit
 import SwiftUI
 
 struct NowPlayingBar: View {
-    let song: Song
+    let song: PlayerTrack
     let isPlaying: Bool
     let playbackMode: PlaybackMode
     @ObservedObject var playbackTime: PlaybackTimeState
@@ -20,7 +20,7 @@ struct NowPlayingBar: View {
     let onSelectPlaybackMode: (PlaybackMode) -> Void
     let onShowQueue: () -> Void
     let onOpenDetails: () -> Void
-    let onOpenTrackInfo: (Song) -> Void
+    let onOpenTrackInfo: (PlayerTrack) -> Void
     let onOpenArtist: (Song) -> Void
     let onOpenAlbum: (Song) -> Void
     @State private var availableWidth: CGFloat = 0
@@ -182,8 +182,8 @@ struct NowPlayingBar: View {
 
     private var trackSummaryLabel: some View {
         HStack(spacing: Layout.trackSpacing) {
-            SongArtwork(
-                artwork: song.artwork,
+            PlayerTrackArtwork(
+                track: song,
                 size: Layout.artworkSize,
                 usesHighResolutionSource: true,
                 cornerRadius: max(
@@ -209,25 +209,21 @@ struct NowPlayingBar: View {
                     .lineLimit(1)
 #endif
 #if os(macOS)
-                Button {
-                    onOpenArtist(song)
-                } label: {
-                    Text(song.artistName)
+                if let apple = song.appleSong {
+                    Button(apple.artistName) { onOpenArtist(apple) }
+                        .buttonStyle(.plain)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    onOpenAlbum(song)
-                } label: {
-                    Text(song.albumTitle ?? "Unknown Album")
+                    Button(apple.albumTitle ?? "Unknown Album") { onOpenAlbum(apple) }
+                        .buttonStyle(.plain)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
+                } else {
+                    Text(song.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(song.albumTitle ?? "Sonora").font(.caption).foregroundStyle(.tertiary).lineLimit(1)
                 }
-                .buttonStyle(.plain)
 #else
                 Text(song.artistName)
                     .font(.subheadline)

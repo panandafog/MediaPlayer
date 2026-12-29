@@ -15,11 +15,15 @@ struct MacMiniPlayer: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 12) {
-                SongArtwork(artwork: player.currentSong?.artwork, size: 52, cornerRadius: 10)
+                if let track = player.currentTrack {
+                    PlayerTrackArtwork(track: track, size: 52, cornerRadius: 10)
+                } else {
+                    SongArtwork(artwork: nil, size: 52, cornerRadius: 10)
+                }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(player.currentSong?.title ?? "Trackfold")
+                    Text(player.currentTrack?.title ?? "Trackfold")
                         .font(.headline)
-                    Text(player.currentSong?.artistName ?? "Choose a song to start")
+                    Text(player.currentTrack?.artistName ?? "Choose a song to start")
                         .foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
@@ -36,7 +40,7 @@ struct MacMiniPlayer: View {
                 }
             }
 
-            if let song = player.currentSong {
+            if let song = player.currentTrack {
                 MiniProgress(time: player.playbackTime, duration: song.duration, onSeek: player.seek)
                     .id(song.id)
             }
@@ -46,23 +50,23 @@ struct MacMiniPlayer: View {
                     .help("Quick Search")
                 Spacer()
                 Button("Previous", systemImage: "backward.fill") { Task { await player.skipToPreviousSong() } }
-                    .disabled(player.currentSong == nil)
+                    .disabled(player.currentTrack == nil)
                 Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
-                    if player.currentSong == nil { open(QuickSearchView.windowID) }
+                    if player.currentTrack == nil { open(QuickSearchView.windowID) }
                     else { Task { await player.togglePlayback() } }
                 }
                 .font(.title2)
                 .frame(width: 34, height: 34)
                 .background(.quaternary, in: Circle())
                 Button("Next", systemImage: "forward.fill") { Task { await player.skipToNextSong() } }
-                    .disabled(player.currentSong == nil)
+                    .disabled(player.currentTrack == nil)
                 Spacer()
                 Menu("More", systemImage: "ellipsis.circle") {
                     Button("Show Current Song", systemImage: "scope") {
                         navigation.send(.revealSong)
                         open(MainWindowNavigation.windowID)
                     }
-                    .disabled(player.currentSong == nil)
+                    .disabled(player.currentTrack == nil)
                     SleepTimerMenu(player: player)
                     Divider()
                     Button("Library", systemImage: "music.note.list") { open(MainWindowNavigation.windowID) }
@@ -115,7 +119,7 @@ struct PlaybackCommands: Commands {
                 .keyboardShortcut("m", modifiers: [.command, .shift])
             Button("Show Current Song") { send(.revealSong) }
                 .keyboardShortcut("l", modifiers: .command)
-                .disabled(player.currentSong == nil)
+                .disabled(player.currentTrack == nil)
             Divider()
             Button("Back") { send(.back) }
                 .keyboardShortcut("[", modifiers: .command)
@@ -137,7 +141,7 @@ struct PlaybackCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 SleepTimerMenu(player: player)
             }
-            .disabled(player.currentSong == nil)
+            .disabled(player.currentTrack == nil)
         }
     }
 
